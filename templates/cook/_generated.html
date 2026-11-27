@@ -1,24 +1,28 @@
 {% if error %}
   <div class="empty error" role="alert">
     <strong>{{ error_title }}</strong>
-    <p>{{ error }}</p>
+    {{ error }}
   </div>
 {% elif generated %}
-  <a class="card generated-card" href="{% url 'recipe_detail' generated.recipe.pk %}">
-    <div class="title-row">
-      <span class="diet-mark{% if not generated.recipe.is_veg %} nonveg{% endif %}" title="{{ generated.recipe.get_diet_display }}"></span>
-      <h3>{{ generated.recipe.name }}</h3>
-    </div>
-    <div class="meta"><span class="chip ai">AI-generated</span><span>{{ generated.recipe.minutes }} min</span></div>
-    {% if generated.recipe.description %}<p>{{ generated.recipe.description }}</p>{% endif %}
-    <div class="match-line"><span>Uses <strong>{{ generated.have|length }}</strong> of your ingredients</span></div>
-    {% if generated.missing %}
-      <div><div class="label">You would also need</div>
-        <div class="chips wrap">{% for name in generated.missing %}<span class="chip miss">{{ name }}</span>{% endfor %}</div></div>
-    {% else %}
-      <div class="chips"><span class="chip have">Nothing missing</span></div>
-    {% endif %}
-    <span class="label">Open recipe &rarr;</span>
-  </a>
+<div class="generated-result">
   {% include "recipes/_image.html" with recipe=generated.recipe %}
+  <a class="recipe-card generated-card" href="{% url 'recipe_detail' generated.recipe.pk %}">
+    <div class="body">
+      <div class="title-row">
+        <span class="diet-mark{% if not generated.recipe.is_veg %} nonveg{% endif %}" title="{{ generated.recipe.get_diet_display }}"></span>
+        <h3>{{ generated.recipe.name }}</h3>
+      </div>
+      <div class="meta"><span class="ai-sticker">AI-generated</span><span>{{ generated.recipe.minutes }} min</span></div>
+      {% if generated.recipe.description %}<p>{{ generated.recipe.description }}</p>{% endif %}
+      <div class="match-line"><span>Uses <strong>{{ generated.have|length }}</strong> of your ingredients</span></div>
+      {% if generated.missing %}
+        <div><div class="card-label">You would also need</div>
+          <div class="chips">{% for name in generated.missing %}<span class="chip miss">{{ name }}</span>{% endfor %}</div></div>
+      {% else %}
+        <div class="chips"><span class="chip have">Nothing missing</span></div>
+      {% endif %}
+      <span class="card-label">Open the full recipe</span>
+    </div>
+  </a>
+</div>
 {% endif %}

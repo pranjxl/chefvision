@@ -1,8 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Page not found · ChefVision{% endblock %}
 {% block content %}
-  <div class="empty">
-    <strong>We couldn't find that page.</strong>
-    <p>The recipe may have been removed. <a href="{% url 'recipe_list' %}">Browse recipes</a> or <a href="{% url 'cook' %}">cook with what you have</a>.</p>
+  <div class="container" style="padding-top:32px">
+    <div class="empty">
+      <strong>We couldn't find that page.</strong>
+      The recipe may have been removed.
+      <p style="margin-top:14px" class="btn-row"><a class="btn" href="{% url 'recipe_list' %}">Browse recipes</a><a class="btn btn-primary" href="{% url 'cook' %}">Cook with what I have</a></p>
+    </div>
   </div>
 {% endblock %}

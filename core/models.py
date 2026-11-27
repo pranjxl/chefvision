@@ -1,3 +1,5 @@
+import uuid
+
 from django.conf import settings
 from django.db import models
 from django.utils import timezone
@@ -69,7 +71,9 @@ class Recipe(models.Model):
         READY = "ready", "Ready"
         FAILED = "failed", "Failed"
 
-    image = models.ImageField(upload_to="dishes/", blank=True)
+    # JPEG bytes live in the database, not on disk: free hosts have temporary disks, and the GPU worker that
+    # draws the picture may run on a different machine from the web server.
+    image_data = models.BinaryField(null=True, blank=True, editable=False)
     image_status = models.CharField(max_length=7, choices=ImageStatus.choices, default=ImageStatus.NONE)
     image_prompt = models.TextField(blank=True)
     image_seed = models.BigIntegerField(null=True, blank=True)
@@ -142,3 +146,53 @@ class RecipeIngredient(models.Model):
 
     def __str__(self):
         return f"{self.recipe_id}: {self.ingredient_id}"
+
+
+class Job(models.Model):
+    """A piece of GPU work for the worker: read photos, write a recipe, or draw a dish.
+
+    The web app only creates rows and shows their state. A worker (on a laptop, or a free Colab or Kaggle GPU)
+    claims them with SELECT ... FOR UPDATE SKIP LOCKED, so several workers can run without double-processing.
+    """
+
+    class Kind(models.TextChoices):
+        DETECT = "detect", "Read photos"
+        RECIPE = "recipe", "Write recipe"
+        IMAGE = "image", "Draw dish"
+
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    kind = models.CharField(max_length=8, choices=Kind.choices)
+    status = models.CharField(max_length=8, choices=Status.choices, default=Status.QUEUED)
+    payload = models.JSONField(default=dict)    # inputs; photos are removed as soon as the job finishes
+    result = models.JSONField(default=dict)
+    error = models.CharField(max_length=200, blank=True)
+    client = models.CharField(max_length=32, blank=True, db_index=True)   # salted hash of the caller, for rate limits
+    worker = models.CharField(max_length=60, blank=True)
+    created_at = models.DateTimeField(default=timezone.now)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["created_at"]
+        indexes = [models.Index(fields=["status", "created_at"], name="job_status_created_idx")]
+
+    def __str__(self):
+        return f"{self.kind} {self.status} {self.id}"
+
+
+class WorkerStatus(models.Model):
+    """Heartbeat from a running worker, so the site can say whether AI features are available right now."""
+
+    name = models.CharField(max_length=60, unique=True)
+    kinds = models.CharField(max_length=60)
+    last_seen = models.DateTimeField(default=timezone.now)
+    jobs_done = models.PositiveIntegerField(default=0)
+
+    def __str__(self):
+        return self.name

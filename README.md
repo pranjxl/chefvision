@@ -3,41 +3,37 @@
 An end-to-end AI cooking assistant: recognize ingredients from a photo, let the user correct the list,
 recommend recipes (stored + AI-generated), and generate a picture of the finished dish with a diffusion model.
 
-**Stack:** Django, DRF, HTMX, PostgreSQL + pgvector, Celery + Redis, diffusion model (local GPU).
+**Stack:** Django, DRF, HTMX, PostgreSQL + pgvector, a Postgres-backed job queue, local models (OWLv2, Ollama, SDXL-Turbo) on any GPU you own.
 
-## Quick start
+## Quick start (everything on your computer)
 
-```bash
-python -m venv .venv && source .venv/bin/activate
+```powershell
+python -m venv .venv ; .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-cp .env.example .env          # then edit values
-
-docker compose up -d          # Postgres (pgvector) + Redis
+copy .env.example .env          # then edit values
+docker compose up -d            # Postgres with pgvector
 python manage.py migrate
-python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Check that everything is wired: open <http://localhost:8000/health/> — expect `"status": "ok"` with the
-database, pgvector version, and Redis all reporting `ok`.
+With the default `JOB_MODE=inline`, photo reading, recipe writing and dish drawing run inside the web process, so
+`runserver` is the only command you need (plus `ollama serve` for recipes). Open <http://localhost:8000/health/>:
+expect `"status": "ok"`.
 
-In a second terminal, start the worker:
+## Putting it online
 
-```bash
-celery -A config worker -l info
-```
+The public site runs on free hosting (Render + Neon) and a GPU worker you start yourself (your laptop or a free
+Colab/Kaggle GPU) does the AI work through a job queue in the database. When the worker is off, browsing and typed
+search still work and the cook page says the AI kitchen is offline. Full steps: [docs/DEPLOY.md](docs/DEPLOY.md).
 
-Verify the queue end to end:
-
-```bash
-python manage.py shell -c "from core.tasks import ping; print(ping.delay().get(timeout=10))"
-# -> pong
+```powershell
+python manage.py run_worker          # on the GPU machine, with DATABASE_URL pointing at the public database
 ```
 
 ## Project layout
 
 ```
-config/      Django project (settings, urls, celery app)
+config/      Django project (settings, urls)
 core/        Models, importer, matching + ranking, embeddings, views, tests
 core/detection/   Ingredient detectors (OWLv2, hosted vision LLM, fake), vocabulary, image safety, metrics
 static/js/   capture.js (camera + video frames) and a vendored copy of htmx
@@ -163,22 +159,20 @@ python manage.py evaluate_generation --n 20 --markdown docs/generation.md   # va
 ```
 
 Settings: `LLM_BACKEND` (`ollama` or `fake` for UI work), `OLLAMA_URL`, `OLLAMA_MODEL`, `OLLAMA_TIMEOUT`.
-Generation runs inside the web request (the first call also loads the model, so it can take a minute); Phase 5 moves
-slow work to Celery. A language model can still write a recipe that is bland or wrong, which is why the page says
+Generation runs as a queued job (the first call also loads the model, so it can take a minute). A language model can still write a recipe that is bland or wrong, which is why the page says
 it has not been tested by a cook.
 
 ## Dish images (Phase 5)
 
 Every AI-generated recipe gets a picture of the finished dish, drawn by a local diffusion model
-(SDXL-Turbo, about 4 steps, 512x512) on your GPU. The web page only queues the job; a Celery worker draws it and the
+(SDXL-Turbo, about 4 steps, 512x512) on your GPU. The web page only queues the job; the worker draws it and the
 page polls until the image appears. If anything fails the recipe is still shown, with a "Try again" button.
 Before drawing, the worker asks Ollama to unload its language model so the two models never fight over VRAM.
 
 ```bash
 pip install -r requirements-ml.txt            # adds diffusers and accelerate (CUDA build of torch needed)
-celery -A config worker -l info --pool=solo   # --pool=solo is required on Windows; keep it running
-python manage.py runserver
-# no worker handy? set CELERY_EAGER=1 in .env and the image is drawn inside the web request instead
+python manage.py runserver      # JOB_MODE=inline draws images in the web process
+# remote setup: python manage.py run_worker on the GPU machine (see docs/DEPLOY.md)
 ```
 
 The first image downloads about 7 GB from Hugging Face. SDXL-Turbo is released under a non-commercial research
@@ -195,7 +189,7 @@ matching similarity, the mean mismatched similarity, and how often a picture's o
 that the model draws the right kind of dish, not as a measure of beauty.
 
 Settings: `IMAGE_BACKEND` (`sdxl-turbo` or `fake` for UI work), `IMAGE_MODEL`, `IMAGE_STEPS`, `IMAGE_SIZE`, `IMAGE_OFFLOAD`,
-`IMAGE_STALE_SECONDS`, `CELERY_EAGER`. Not built, on purpose: a food-specific LoRA. It needs a training set and
+`IMAGE_STALE_SECONDS`, `JOB_MODE` (`inline` or `remote`). Not built, on purpose: a food-specific LoRA. It needs a training set and
 time, and the CLIP benchmark above is how you would show whether it helps.
 
 ## Results

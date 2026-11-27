@@ -1,0 +1,4 @@
+# What the public web server installs: the web app plus an ONNX embedder (no PyTorch, so it fits a free host).
+-r requirements.txt
+gunicorn>=22.0
+fastembed>=0.4

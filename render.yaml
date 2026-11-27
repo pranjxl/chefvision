@@ -1,0 +1,22 @@
+# Render blueprint: one free web service. The database is Neon (free Postgres with pgvector); see docs/DEPLOY.md.
+services:
+  - type: web
+    name: chefvision
+    runtime: docker
+    plan: free
+    healthCheckPath: /health/
+    envVars:
+      - key: PRODUCTION
+        value: "1"
+      - key: JOB_MODE
+        value: remote
+      - key: EMBEDDER_BACKEND
+        value: fastembed
+      - key: DJANGO_SECRET_KEY
+        generateValue: true
+      - key: DJANGO_ALLOWED_HOSTS
+        value: ".onrender.com"
+      - key: DJANGO_CSRF_TRUSTED_ORIGINS
+        value: "https://*.onrender.com"
+      - key: DATABASE_URL
+        sync: false          # paste your Neon connection string in the Render dashboard

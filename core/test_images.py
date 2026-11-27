@@ -91,19 +91,20 @@ def make_recipe(source=Recipe.Source.GENERATED, **over):
 @override_settings(MEDIA_ROOT=MEDIA, IMAGE_BACKEND="fake", LLM_BACKEND="fake")
 class ImageServiceTests(TestCase):
     def test_enqueue_runs_task_and_stores_image(self):
-        r = enqueue_image(make_recipe())   # tests run Celery eagerly
+        r = enqueue_image(make_recipe())   # JOB_MODE defaults to inline: the work happens in this process
         self.assertEqual(r.image_status, "ready")
-        self.assertTrue(r.image.name.startswith("dishes/recipe-"))
+        self.assertTrue(bytes(Recipe.objects.get(pk=r.pk).image_data).startswith(b"\xff\xd8"))   # a JPEG, stored in the DB
         self.assertIn("Tomato Rice, made with tomato, rice", r.image_prompt)
         self.assertIsNotNone(r.image_seed)
-        self.assertGreater(r.image.size, 1000)
+        self.assertGreater(len(bytes(Recipe.objects.get(pk=r.pk).image_data)), 1000)
 
-    def test_regenerate_replaces_the_old_file(self):
+    def test_regenerate_replaces_the_picture(self):
         r = enqueue_image(make_recipe())
-        first = r.image.name
+        first = Recipe.objects.get(pk=r.pk)
         r = enqueue_image(r)
-        self.assertNotEqual(r.image.name, first)
-        self.assertFalse(r.image.storage.exists(first))
+        second = Recipe.objects.get(pk=r.pk)
+        self.assertNotEqual(first.image_seed, second.image_seed)
+        self.assertNotEqual(bytes(first.image_data), bytes(second.image_data))
 
     def test_only_pending_generated_recipes_are_drawn(self):
         stored = make_recipe(source=Recipe.Source.STORED, image_status="pending")
@@ -132,12 +133,21 @@ class ImageServiceTests(TestCase):
         self.assertEqual(r.image_status, "failed")
         self.assertNotIn("secret", r.image_error)
 
-    def test_broker_down_marks_failed_with_help(self):
-        with mock.patch("core.tasks.generate_dish_image.delay", side_effect=ConnectionError("redis down")):
-            with self.assertLogs("core.imaging", "WARNING"):
-                r = enqueue_image(make_recipe())
+    @override_settings(JOB_MODE="remote")
+    def test_offline_worker_fails_fast_with_help(self):
+        r = enqueue_image(make_recipe())
         self.assertEqual(r.image_status, "failed")
-        self.assertIn("Celery worker", r.image_error)
+        self.assertIn("offline", r.image_error)
+
+    @override_settings(JOB_MODE="remote")
+    def test_online_worker_leaves_the_image_pending_until_it_runs(self):
+        from . import jobs
+        jobs.heartbeat("w1", ["image"])
+        r = enqueue_image(make_recipe())
+        self.assertEqual(r.image_status, "pending")
+        job = jobs.claim_next("w1", ["image"])
+        jobs.run_job(job)
+        self.assertEqual(Recipe.objects.get(pk=r.pk).image_status, "ready")
 
     def test_llm_is_unloaded_before_the_gpu_model_runs(self):
         r = make_recipe(image_status="pending")
@@ -168,7 +178,7 @@ class ImageViewTests(TestCase):
         stale = make_recipe(image_status="pending", image_requested_at=timezone.now() - timezone.timedelta(hours=1))
         html = self.client.get(reverse("recipe_image", args=[stale.pk])).content.decode()
         self.assertNotIn("every 2s", html)
-        self.assertIn("worker may not be running", html)
+        self.assertIn("AI kitchen may be offline", html)
 
         failed = make_recipe(image_status="failed", image_error="No CUDA GPU was found.")
         html = self.client.get(reverse("recipe_image", args=[failed.pk])).content.decode()
@@ -202,7 +212,12 @@ class ImageViewTests(TestCase):
         self.assertContains(resp, "<img")
         recipe = Recipe.objects.get(source="generated")
         self.assertEqual(recipe.image_status, "ready")
-        self.assertContains(self.client.get(reverse("recipe_detail", args=[recipe.pk])), recipe.image.url)
+        picture = reverse("recipe_image_file", args=[recipe.pk])
+        self.assertContains(self.client.get(reverse("recipe_detail", args=[recipe.pk])), picture)
+        served = self.client.get(picture)
+        self.assertEqual((served.status_code, served["Content-Type"]), (200, "image/jpeg"))
+        self.assertIn("max-age", served["Cache-Control"])
+        self.assertEqual(self.client.get(reverse("recipe_image_file", args=[999999])).status_code, 404)
 
     def test_failure_to_draw_does_not_hide_the_recipe(self):
         with mock.patch("core.imaging.get_image_backend", side_effect=ImageUnavailable("GPU busy.")):

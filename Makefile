@@ -13,7 +13,7 @@ run:
 	python manage.py runserver
 
 worker:
-	celery -A config worker -l info
+	python manage.py run_worker
 
 check:
 	python manage.py check

@@ -3,153 +3,43 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}ChefVision{% endblock %}</title>
+  <title>{% block title %}ChefVision: cook with what you've got{% endblock %}</title>
+  <meta name="description" content="Show ChefVision your ingredients and get recipes you can cook tonight, or a brand-new AI recipe with a picture of the dish.">
+  <meta name="theme-color" content="#fbf1d3">
+  <meta name="htmx-config" content='{"includeIndicatorStyles": false, "allowEval": false}'>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='11' fill='%23dc3f2a' stroke='%232a1b14' stroke-width='3'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&display=swap">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
-  <style>
-    :root {
-      --bg:#faf7f2; --surface:#ffffff; --ink:#1f1b16; --muted:#6b645b; --line:#e7e0d5;
-      --accent:#c2410c; --accent-soft:#fdeee4; --veg:#1b873f; --nonveg:#b3261e;
-      --radius:14px;
-    }
-    * { box-sizing: border-box; }
-    [hidden] { display:none !important; }  /* class rules like .btn or .camera-box must not undo the hidden attribute */
-    body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); line-height:1.5; }
-    a { color:inherit; }
-    header, main { max-width: 1040px; margin: 0 auto; padding: 1.25rem; }
-    header { display:flex; justify-content:space-between; align-items:center; gap:1rem; flex-wrap:wrap; }
-    .brand { font-weight:800; color:var(--accent); text-decoration:none; font-size:1.3rem; letter-spacing:-.02em; }
-    nav a, nav span { margin-left:1.25rem; color:var(--muted); text-decoration:none; font-size:.95rem; }
-    nav a:hover { color:var(--ink); }
-    nav .soon { opacity:.6; cursor:default; }
-    nav .soon small { background:var(--accent-soft); color:var(--accent); border-radius:99px; padding:.1rem .45rem; margin-left:.35rem; font-size:.7rem; }
-    h1 { font-size:clamp(1.7rem, 4vw, 2.4rem); letter-spacing:-.025em; line-height:1.15; margin:.2rem 0 .6rem; }
-    .lead { color:var(--muted); max-width:56ch; margin:0 0 1.25rem; }
-    .btn { display:inline-block; background:var(--accent); color:#fff; text-decoration:none; padding:.65rem 1.1rem; border-radius:10px; font-weight:600; }
-    .btn:hover { filter:brightness(1.08); }
-
-    /* filters */
-    .filters { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1rem; display:grid; gap:.75rem; }
-    .filters .row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
-    .filters input[type=text], .filters select { font:inherit; padding:.55rem .7rem; border:1px solid var(--line); border-radius:10px; background:#fff; color:var(--ink); }
-    .filters input[type=text] { flex:1 1 280px; }
-    .filters input:focus-visible, .filters select:focus-visible, .btn:focus-visible, a:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-    .check { display:inline-flex; gap:.4rem; align-items:center; padding:.4rem .7rem; border:1px solid var(--line); border-radius:99px; cursor:pointer; user-select:none; }
-    .check:has(input:checked) { background:var(--accent-soft); border-color:var(--accent); color:var(--accent); }
-    .filters.htmx-request ~ #results { opacity:.55; transition:opacity .15s; }
-
-    /* results */
-    .count { color:var(--muted); margin:1.1rem 0 .6rem; font-size:.95rem; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fill, minmax(230px, 1fr)); gap:1rem; }
-    .card { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1rem; text-decoration:none; display:flex; flex-direction:column; gap:.55rem; transition:transform .12s, box-shadow .12s; }
-    .card:hover { transform:translateY(-2px); box-shadow:0 6px 18px rgba(31,27,22,.08); }
-    .card h3 { margin:0; font-size:1.02rem; line-height:1.3; }
-    .meta { display:flex; gap:.8rem; color:var(--muted); font-size:.85rem; flex-wrap:wrap; }
-    .chips { display:flex; gap:.35rem; flex-wrap:wrap; margin-top:auto; }
-    .chip { background:var(--accent-soft); color:var(--accent); border-radius:99px; padding:.1rem .55rem; font-size:.75rem; }
-    .chip.plain { background:#f0ebe2; color:var(--muted); }
-    .diet-mark { display:inline-grid; place-items:center; width:16px; height:16px; border:2px solid var(--veg); border-radius:3px; flex:none; }
-    .diet-mark::after { content:""; width:7px; height:7px; border-radius:50%; background:var(--veg); }
-    .diet-mark.nonveg { border-color:var(--nonveg); }
-    .diet-mark.nonveg::after { background:var(--nonveg); }
-    .title-row { display:flex; gap:.5rem; align-items:flex-start; }
-    .title-row .diet-mark { margin-top:.2rem; }
-    .empty { text-align:center; padding:3rem 1rem; color:var(--muted); background:var(--surface); border:1px dashed var(--line); border-radius:var(--radius); }
-    .pager { display:flex; justify-content:center; align-items:center; gap:1rem; margin:1.5rem 0; color:var(--muted); }
-    .pager a { padding:.4rem .9rem; border:1px solid var(--line); border-radius:10px; text-decoration:none; background:var(--surface); }
-
-    /* detail */
-    .back { color:var(--muted); text-decoration:none; font-size:.9rem; }
-    .detail { display:grid; grid-template-columns: 1fr; gap:1.25rem; margin-top:1rem; }
-    @media (min-width: 820px) { .detail { grid-template-columns: 1.6fr 1fr; align-items:start; } }
-    .panel { background:var(--surface); border:1px solid var(--line); border-radius:var(--radius); padding:1.1rem 1.25rem; }
-    .panel h2 { font-size:1.05rem; margin:0 0 .6rem; }
-    .panel ul, .panel ol { margin:0; padding-left:1.25rem; }
-    .panel li { margin:.35rem 0; }
-    .nutrition { width:100%; border-collapse:collapse; font-size:.92rem; }
-    .nutrition td { padding:.3rem 0; border-bottom:1px solid var(--line); }
-    .nutrition td:last-child { text-align:right; color:var(--muted); }
-    .stack { display:grid; gap:1.25rem; }
-
-    /* cook with my ingredients */
-    .btn.ghost { background:transparent; color:var(--accent); border:1px solid var(--accent); margin-left:.5rem; }
-    .cook-form .submit { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:.6rem 1.2rem; font:inherit; font-weight:600; cursor:pointer; }
-    .cook-form .submit:hover { filter:brightness(1.08); }
-    .note { color:var(--muted); font-size:.88rem; margin:.4rem 0 0; }
-    .note.warn { color:#8a5a00; background:#fff6dd; border:1px solid #f0dca4; border-radius:10px; padding:.5rem .75rem; }
-    .pantry { display:flex; gap:.35rem; flex-wrap:wrap; margin:1rem 0 .2rem; align-items:center; color:var(--muted); font-size:.9rem; }
-    .chip.have { background:#e6f4ea; color:var(--veg); }
-    .chip.ai { background:#ede7fb; color:#5b3fa6; font-weight:600; }
-    .dish-image { margin:1rem 0; max-width:512px; }
-    .dish-image img { display:block; width:100%; height:auto; border-radius:var(--radius); border:1px solid var(--line); background:#f0ebe2; }
-    .dish-image .placeholder { aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; text-align:center; padding:1rem; color:var(--muted); background:#f0ebe2; border:1px dashed var(--line); border-radius:var(--radius); }
-    .dish-image figcaption, .dish-image .note { font-size:.8rem; color:var(--muted); margin:.4rem 0; }
-    .dish-image form { margin:.3rem 0; }
-    .generate { margin-top:1.4rem; }
-    .generate .note { margin:.2rem 0 .8rem; }
-    #generated:not(:empty) { margin-top:1rem; }
-    .empty.error { padding:1.2rem 1rem; text-align:left; }
-    .notice { background:#fff7e0; border:1px solid #ecd9a0; color:#6b5300; border-radius:var(--radius); padding:.7rem 1rem; margin:.9rem 0 0; font-size:.9rem; }
-    .chip.miss { background:#fdecea; color:var(--nonveg); }
-    .bar { height:6px; border-radius:99px; background:#efe8dc; overflow:hidden; }
-    .bar > span { display:block; height:100%; background:var(--veg); }
-    .match-line { display:flex; justify-content:space-between; font-size:.85rem; color:var(--muted); }
-    .match-line strong { color:var(--ink); }
-    .chips.wrap { margin-top:0; }
-    .card .label { font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-
-    /* photo / camera / video capture */
-    .panel + .panel, .panel + section, #review > .panel, #results { margin-top:1.1rem; }
-    .step-title { display:flex; align-items:baseline; gap:.6rem; }
-    .step-title small { color:var(--muted); font-weight:400; }
-    .capture .row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
-    .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
-    .file-btn, button.btn { font:inherit; cursor:pointer; }
-    .file-btn:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
-    .capture .btn.ghost { margin-left:0; }
-    button.btn.ghost { border:1px solid var(--accent); color:var(--accent); }
-    .camera-box { margin-top:.8rem; display:grid; gap:.6rem; justify-items:start; }
-    .camera-box video { width:min(100%, 420px); border-radius:12px; background:#111; }
-    .thumbs { display:flex; gap:.5rem; flex-wrap:wrap; margin:.8rem 0 .2rem; }
-    .thumb { position:relative; width:84px; height:84px; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:#eee; }
-    .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
-    .thumb button { position:absolute; top:3px; right:3px; width:22px; height:22px; border:0; border-radius:50%; background:rgba(31,27,22,.75); color:#fff; cursor:pointer; line-height:1; font-size:14px; }
-    .capture .filters { border:0; padding:0; background:transparent; }
-    .filters input[type=text], .filters select, .review select { max-width:100%; min-width:0; }
-    .filters input[type=text] { width:100%; }
-    .or-rule { display:flex; align-items:center; gap:.8rem; color:var(--muted); margin:1.1rem 0 .7rem; font-size:.9rem; }
-    .or-rule::before, .or-rule::after { content:""; flex:1; border-top:1px solid var(--line); }
-    .submit, button.submit { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:.6rem 1.2rem; font:inherit; font-weight:600; cursor:pointer; }
-    .submit:hover { filter:brightness(1.08); }
-    .submit[disabled] { opacity:.55; cursor:progress; }
-    .htmx-indicator { opacity:0; transition:opacity .15s; color:var(--muted); margin-left:.6rem; }
-    .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity:1; }
-    .review fieldset { border:0; padding:0; margin:.2rem 0 .9rem; display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; }
-    .review legend { padding:0; color:var(--muted); font-size:.9rem; margin-bottom:.4rem; float:left; width:100%; }
-    .review label.field { display:block; font-weight:600; margin:.4rem 0 .3rem; }
-    .review input[type=text] { width:100%; font:inherit; padding:.55rem .7rem; border:1px solid var(--line); border-radius:10px; }
-    .review .row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; margin:.8rem 0; }
-    .review select { font:inherit; padding:.55rem .7rem; border:1px solid var(--line); border-radius:10px; background:#fff; }
-    .review.error { border-color:#f0b4ae; background:#fff7f6; }
-    .approx { color:var(--muted); font-size:.82rem; }
-    .more { text-align:center; margin:1.2rem 0 0; }
-  </style>
+  <script src="{% static 'js/app.js' %}" defer></script>
 </head>
 <body>
-  <header>
-    <a class="brand" href="{% url 'home' %}">ChefVision</a>
-    <nav>
-      <a href="{% url 'recipe_list' %}">Recipes</a>
-      <a href="{% url 'cook' %}">Cook with my ingredients</a>
-    </nav>
+  <a class="sr-only" href="#main">Skip to content</a>
+  <header class="site-header">
+    <div class="container">
+      <a class="brand" href="{% url 'home' %}">ChefVision</a>
+      <nav class="nav" aria-label="Main">
+        {% with current=request.resolver_match.url_name %}
+          <a href="{% url 'recipe_list' %}"{% if current == "recipe_list" or current == "recipe_detail" %} aria-current="page"{% endif %}>Recipes</a>
+          <a href="{% url 'gallery' %}"{% if current == "gallery" %} aria-current="page"{% endif %}>AI gallery</a>
+          <a href="{% url 'about' %}"{% if current == "about" %} aria-current="page"{% endif %}>How it works</a>
+          <a class="nav-cta" href="{% url 'cook' %}">Cook with what I have</a>
+        {% endwith %}
+        {% if show_ai_status %}<span class="ai-status{% if not ai_online %} off{% endif %}" title="{% if ai_online %}Photo reading, AI recipes and dish pictures are available.{% else %}The GPU worker is not running, so AI features are paused. Browsing and ingredient search still work.{% endif %}">AI kitchen {% if ai_online %}online{% else %}offline{% endif %}</span>{% endif %}
+      </nav>
+    </div>
   </header>
-  <main>{% block content %}{% endblock %}</main>
-  <script>
-    // Show server-side error panels (bad upload, detector unavailable) instead of silently dropping them.
-    document.body.addEventListener("htmx:beforeSwap", function (e) {
-      var status = e.detail.xhr.status;
-      if (status === 422 || status === 503) { e.detail.shouldSwap = true; e.detail.isError = false; }
-    });
-  </script>
+
+  <main id="main">{% block content %}{% endblock %}</main>
+
+  <footer class="site-footer">
+    <div class="container">
+      <p>ChefVision is a portfolio project by pranjxl. Recipes come from the Food.com dataset on Kaggle. AI recipes and pictures are generated by models, so check allergens and cook food thoroughly.</p>
+      <p>{% if github_url %}<a href="{{ github_url }}">Source code</a><br>{% endif %}<a href="{% url 'about' %}">How it was built and measured</a></p>
+    </div>
+  </footer>
   {% block scripts %}{% endblock %}
 </body>
 </html>

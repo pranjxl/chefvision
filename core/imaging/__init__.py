@@ -1,4 +1,4 @@
-"""Dish images for AI-generated recipes: a local diffusion model run by a Celery worker."""
+"""Dish images for AI-generated recipes: a diffusion model run by the GPU worker."""
 import io
 import logging
 import random
@@ -6,7 +6,6 @@ import time
 from functools import lru_cache
 
 from django.conf import settings
-from django.core.files.base import ContentFile
 from django.utils import timezone
 
 from core.models import Recipe
@@ -74,30 +73,26 @@ def make_image(recipe_id: int) -> str:
         _set_state(recipe_id, image_status=Recipe.ImageStatus.FAILED, image_error="Something went wrong while drawing the dish.")
         return "failed"
 
-    old = recipe.image.name
-    recipe.image.save(f"recipe-{recipe.pk}-{seed}.jpg", ContentFile(buffer.getvalue()), save=False)
+    recipe.image_data = buffer.getvalue()
     recipe.image_status = Recipe.ImageStatus.READY
     recipe.image_prompt, recipe.image_seed, recipe.image_error = prompt, seed, ""
     recipe.image_seconds = time.monotonic() - started
-    recipe.save(update_fields=["image", "image_status", "image_prompt", "image_seed", "image_seconds", "image_error"])
-    if old and old != recipe.image.name:
-        recipe.image.storage.delete(old)
+    recipe.save(update_fields=["image_data", "image_status", "image_prompt", "image_seed", "image_seconds", "image_error"])
     return "ready"
 
 
 def enqueue_image(recipe: Recipe) -> Recipe:
-    """Mark the recipe's image as pending and hand the work to Celery. Never raises."""
-    from core.tasks import generate_dish_image
+    """Mark the recipe's image as pending and queue the drawing. Never raises."""
+    from core import jobs
 
-    recipe.image_status = Recipe.ImageStatus.PENDING
-    recipe.image_requested_at = timezone.now()
-    recipe.image_error = ""
-    recipe.save(update_fields=["image_status", "image_requested_at", "image_error"])
-    try:
-        generate_dish_image.delay(recipe.pk)
-    except Exception:  # noqa: BLE001 - e.g. Redis is down
-        logger.warning("Could not queue image generation.", exc_info=True)
+    if settings.JOB_MODE != "inline" and not jobs.worker_online(jobs.Job.Kind.IMAGE):
         _set_state(recipe.pk, image_status=Recipe.ImageStatus.FAILED,
-                   image_error="The image worker could not be reached. Start Redis and the Celery worker.")
-    recipe.refresh_from_db()
-    return recipe
+                   image_error="The AI kitchen is offline right now, so no picture was drawn. Try again later.")
+        return Recipe.objects.defer("image_data").get(pk=recipe.pk)
+    _set_state(recipe.pk, image_status=Recipe.ImageStatus.PENDING, image_requested_at=timezone.now(), image_error="")
+    try:
+        jobs.create_job(jobs.Job.Kind.IMAGE, {"recipe_id": recipe.pk})
+    except Exception:  # noqa: BLE001
+        logger.warning("Could not queue image generation.", exc_info=True)
+        _set_state(recipe.pk, image_status=Recipe.ImageStatus.FAILED, image_error="The picture could not be queued.")
+    return Recipe.objects.defer("image_data").get(pk=recipe.pk)

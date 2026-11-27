@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}How it works · ChefVision{% endblock %}
+{% block content %}
+  <div class="container">
+    <div class="page-head">
+      <h1>How ChefVision works</h1>
+      <p>Every model here runs on open weights with no paid API. Every number below comes from a command in the repository, on one RTX 3060 laptop, so you can reproduce it.</p>
+    </div>
+
+    <ol class="pipeline" aria-label="Pipeline">
+      <li><strong>Photos or text</strong><small>Camera, video frames, uploads or typed ingredients</small></li>
+      <li><strong>Detect</strong><small>OWLv2 open-vocabulary detector</small></li>
+      <li><strong>Rank</strong><small>Overlap + MiniLM vectors in pgvector</small></li>
+      <li><strong>Write</strong><small>Qwen2.5-7B through Ollama, then checked</small></li>
+      <li><strong>Draw</strong><small>SDXL-Turbo, scored with CLIP</small></li>
+    </ol>
+
+    <div class="prose">
+      <h2>Where the GPU lives</h2>
+      <p>The website is a small Django app on a free host with no GPU. The AI work goes into a job queue in the database, and a separate worker with a GPU picks the jobs up. The worker can be a laptop or a free Colab notebook, so the AI features are live only while one is running. The header shows whether it is. Browsing and ingredient search work either way.</p>
+      <p>Photos are read once by the worker and deleted from the queue as soon as the job finishes.</p>
+    </div>
+
+    <h2 style="margin-top:40px">What was measured</h2>
+    <table class="results-table">
+      <thead><tr><th>Part</th><th>Test</th><th>Result</th></tr></thead>
+      <tbody>
+        <tr><td>Recipe ranking</td><td>100 queries over 5,000 recipes, 60% of ingredients shown, one wrong ingredient added</td><td>Recall@1 0.87 and MRR 0.92 for the hybrid ranker, against 0.30 and 0.48 for naive ingredient coverage</td></tr>
+        <tr><td>Ranking speed</td><td>5,000 recipes</td><td>About 136 ms per query, down from about 700 ms</td></tr>
+        <tr><td>Photo detection</td><td>68 of my own photos, 251 labelled ingredients</td><td>Best F1 about 0.21. 53% of labelled ingredients are outside the detector's vocabulary, so you always correct the list</td></tr>
+        <tr><td>Recipe writing</td><td>20 pantries from real recipes</td><td>95% valid on the first try and 100% after one retry, using 99% of the pantry. "Valid" means it passed this project's checks, not that it tastes good</td></tr>
+        <tr><td>Dish pictures</td><td>12 recipes scored with CLIP against all 12 names</td><td>12 of 12 matched their own recipe (chance is 1 in 12). Some drift, such as a spread drawn as a salad</td></tr>
+        <tr><td>Picture speed</td><td>12 pictures on a 6 GB laptop GPU</td><td>5.5 s each on average, about 4 s once warm. It was 33 s until the model was set to swap parts to RAM</td></tr>
+      </tbody>
+    </table>
+    <p class="note">The ranking test measures how well it finds a recipe from noisy ingredients, not whether people enjoy the recipe it picks.</p>
+
+    <div class="prose">
+      <h2>Known limits</h2>
+      <ul>
+        <li>Photo detection is the weakest part. Spices, oils and cooked food are hard to see, so the review step exists.</li>
+        <li>AI recipes are checked by code, not tasted by a cook. Treat them as a starting point.</li>
+        <li>The stored recipes ({{ stored_count }} here) are a sample of the Food.com dataset and have no photos, so they show an emoji tile.</li>
+      </ul>
+    </div>
+  </div>
+{% endblock %}

@@ -87,13 +87,42 @@ class SentenceTransformerEmbedder:
         return [[float(x) for x in v] for v in vectors]
 
 
+class FastEmbedEmbedder:
+    """The same MiniLM model through ONNX (fastembed): about 100 MB of memory instead of the ~1 GB PyTorch needs.
+
+    This is what the public web server uses, because free hosts have no room for PyTorch. Vectors match the
+    sentence-transformers ones closely enough that recipes embedded with either can be searched with the other.
+    """
+
+    def __init__(self, model_name: str):
+        try:
+            from fastembed import TextEmbedding
+        except ImportError as exc:  # pragma: no cover - depends on the environment
+            raise EmbedderUnavailable("fastembed is not installed. Run: pip install fastembed") from exc
+        self.name = model_name
+        try:
+            self._model = TextEmbedding(model_name=model_name)
+        except Exception as exc:  # pragma: no cover - network / cache problems
+            raise EmbedderUnavailable(f"Could not load embedding model {model_name!r}: {exc}") from exc
+        self.dimensions = DIMENSIONS
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        vectors = [[float(x) for x in v] for v in self._model.embed(texts)]
+        for v in vectors:
+            if len(v) != DIMENSIONS:
+                raise EmbedderUnavailable(f"{self.name} produced {len(v)}-dim vectors; expected {DIMENSIONS}.")
+        return vectors
+
+
 @lru_cache(maxsize=4)
 def _build(backend: str, model_name: str):
     if backend == "hash":
         return HashEmbedder()
+    if backend == "fastembed":
+        return FastEmbedEmbedder(model_name)
     if backend == "sentence-transformers":
         return SentenceTransformerEmbedder(model_name)
-    raise EmbedderUnavailable(f"Unknown EMBEDDER_BACKEND {backend!r} (use 'sentence-transformers' or 'hash').")
+    raise EmbedderUnavailable(f"Unknown EMBEDDER_BACKEND {backend!r} (use 'sentence-transformers', 'fastembed' or 'hash').")
 
 
 def get_embedder(backend: str | None = None):

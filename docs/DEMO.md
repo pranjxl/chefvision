@@ -1,6 +1,6 @@
 # ChefVision demo script (about 3 minutes)
 
-Before you start: Docker running (Postgres, Redis), `ollama` running, `celery -A config worker -l info --pool=solo`
+Before you start: Docker running (Postgres), `ollama` running, `python manage.py runserver` (JOB_MODE=inline)
 in a second window, `python manage.py runserver`. Run one dish generation beforehand so both models are warm.
 
 1. **Recipe discovery (20 s).** `/recipes/`: search "paneer", turn on Vegetarian and High protein, sort by Most protein.
@@ -13,7 +13,7 @@ in a second window, `python manage.py runserver`. Run one dish generation before
    ingredient in the pantry."
 4. **AI recipe + image (60 s).** Click "Write a new recipe". Say: "A local 7B model through Ollama, constrained to a JSON
    schema, then validated in code: pantry use, diet, time. It retries once if it fails." While "Drawing your dish…"
-   shows: "Celery worker, SDXL-Turbo, local GPU, nothing leaves this machine." Open the recipe: note the AI-generated label
+   shows: "job-queue worker, SDXL-Turbo, GPU, nothing leaves this machine." Open the recipe: note the AI-generated label
    and safety notice.
 5. **Honest close (30 s).** Show `docs/` benchmarks and the README "Known issues". Say what you would improve: a
    better detector (vocabulary ceiling is 47% recall) and a food-tuned image model.

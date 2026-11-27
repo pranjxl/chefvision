@@ -13,9 +13,16 @@ def env_bool(name: str, default: bool = False) -> bool:
     return os.getenv(name, str(int(default))).strip().lower() in {"1", "true", "yes", "on"}
 
 
+# PRODUCTION=1 turns on the strict settings used on a public server (see docs/DEPLOY.md).
+PRODUCTION = env_bool("PRODUCTION", False)
 SECRET_KEY = os.getenv("DJANGO_SECRET_KEY", "insecure-dev-key-change-me")
-DEBUG = env_bool("DJANGO_DEBUG", True)
+DEBUG = False if PRODUCTION else env_bool("DJANGO_DEBUG", True)
 ALLOWED_HOSTS = [h.strip() for h in os.getenv("DJANGO_ALLOWED_HOSTS", "localhost,127.0.0.1").split(",") if h.strip()]
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.getenv("DJANGO_CSRF_TRUSTED_ORIGINS", "").split(",") if o.strip()]
+
+if PRODUCTION and (SECRET_KEY.startswith("insecure") or len(SECRET_KEY) < 32):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured("Set DJANGO_SECRET_KEY to a random string of at least 32 characters when PRODUCTION=1.")
 
 INSTALLED_APPS = [
     "django.contrib.admin",
@@ -32,6 +39,8 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "core.middleware.SecurityHeadersMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -54,6 +63,7 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                "core.context.site",
             ],
         },
     },
@@ -72,6 +82,10 @@ DATABASES = {
         "PORT": os.getenv("POSTGRES_PORT", "5432"),
     }
 }
+# One connection string (Neon, Supabase, Render ...) replaces the separate POSTGRES_* settings.
+if os.getenv("DATABASE_URL"):
+    import dj_database_url
+    DATABASES["default"] = dj_database_url.parse(os.environ["DATABASE_URL"], conn_max_age=60, conn_health_checks=True)
 
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
@@ -88,6 +102,11 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"] if (BASE_DIR / "static").exists() else []
 STATIC_ROOT = BASE_DIR / "staticfiles"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": "whitenoise.storage.CompressedManifestStaticFilesStorage" if PRODUCTION
+                    else "django.contrib.staticfiles.storage.StaticFilesStorage"},
+}
 
 MEDIA_ROOT = BASE_DIR / "media"
 
@@ -131,14 +150,35 @@ IMAGE_MODEL = os.getenv("IMAGE_MODEL", "stabilityai/sdxl-turbo")
 IMAGE_STEPS = int(os.getenv("IMAGE_STEPS", "4"))        # SDXL-Turbo is distilled for 1-4 steps
 IMAGE_SIZE = int(os.getenv("IMAGE_SIZE", "512"))
 IMAGE_OFFLOAD = os.getenv("IMAGE_OFFLOAD", "auto")      # auto | none | model | sequential (see core/imaging/sdxl_turbo.py)
-IMAGE_STALE_SECONDS = int(os.getenv("IMAGE_STALE_SECONDS", "600"))  # "pending" longer than this means no worker picked it up
+IMAGE_STALE_SECONDS = int(os.getenv("IMAGE_STALE_SECONDS", "300"))  # "pending" longer than this means no worker picked it up
 MEDIA_URL = "/media/"
 
-# Celery / Redis
-REDIS_URL = os.getenv("REDIS_URL", "redis://localhost:6379/0")
-CELERY_BROKER_URL = REDIS_URL
-CELERY_RESULT_BACKEND = REDIS_URL
-CELERY_TASK_TRACK_STARTED = True
-# Set CELERY_EAGER=1 to run tasks inside the web process (no worker needed; the page waits while the image is made).
-CELERY_TASK_ALWAYS_EAGER = os.getenv("CELERY_EAGER", "0") == "1" or "test" in sys.argv
-CELERY_TASK_TIME_LIMIT = 60 * 10
+# Jobs (photo reading, recipe writing, dish drawing)
+# "inline": the web process does the work itself while the request waits (local development, one command).
+# "remote": the web app only queues jobs and a separate GPU worker (`manage.py run_worker`) does them.
+JOB_MODE = os.getenv("JOB_MODE", "inline")
+JOB_LIMIT_PER_HOUR = int(os.getenv("JOB_LIMIT_PER_HOUR", "12"))     # per visitor
+JOB_QUEUE_MAX = int(os.getenv("JOB_QUEUE_MAX", "30"))               # waiting jobs across all visitors
+JOB_STALE_SECONDS = int(os.getenv("JOB_STALE_SECONDS", "300"))      # queued this long: nobody is working
+GITHUB_URL = os.getenv("GITHUB_URL", "")   # shown in the footer when set
+WORKER_ONLINE_SECONDS = int(os.getenv("WORKER_ONLINE_SECONDS", "60"))
+
+# Public-server hardening (only when PRODUCTION=1; local development runs over plain http)
+TRUST_PROXY_HEADERS = env_bool("TRUST_PROXY_HEADERS", PRODUCTION)   # rate limits need the visitor's real address
+if PRODUCTION:
+    SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+    SECURE_SSL_REDIRECT = True
+    SECURE_REDIRECT_EXEMPT = [r"^health/$"]      # health checks come over plain http from the host's own network
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.getenv("SECURE_HSTS_SECONDS", "3600"))   # raise to a year once you are sure
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+    SECURE_REFERRER_POLICY = "same-origin"
+    X_FRAME_OPTIONS = "DENY"
+
+LOGGING = {
+    "version": 1, "disable_existing_loggers": False,
+    "formatters": {"plain": {"format": "%(asctime)s %(levelname)s %(name)s: %(message)s"}},
+    "handlers": {"console": {"class": "logging.StreamHandler", "formatter": "plain"}},
+    "root": {"handlers": ["console"], "level": os.getenv("LOG_LEVEL", "INFO")},
+}

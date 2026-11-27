@@ -1,7 +1,56 @@
 {% extends "base.html" %}
 {% block content %}
-  <h1>What can I cook with what I have?</h1>
-  <p class="lead">Snap your ingredients, correct what we detected, and get recipes with a generated picture of the dish.</p>
-  <p><a class="btn" href="{% url 'cook' %}">Cook with my ingredients</a><a class="btn ghost" href="{% url 'recipe_list' %}">Browse {{ recipe_count }} recipes</a></p>
-  <p><small><a href="{% url 'health' %}">health check</a></small></p>
+  <section class="hero">
+    <div class="container hero-grid">
+      <div>
+        <h1>Cook with what you've got.</h1>
+        <p class="lead">Tell us what's in your kitchen, by typing or with a photo. We find recipes you can make tonight, or write a new one and draw the dish.</p>
+      </div>
+
+      <form class="ticket" action="{% url 'cook' %}" method="get">
+        <div class="ticket-head">
+          <h2>What's in your kitchen?</h2>
+          <p>Separate ingredients with commas.</p>
+        </div>
+        <div class="field-row">
+          <label class="sr-only" for="home-ingredients">Ingredients</label>
+          <input class="grow" type="text" id="home-ingredients" name="ingredients" maxlength="600" autocomplete="off" placeholder="chicken, tomato, rice, onion" required>
+        </div>
+        <div class="btn-row">
+          <button class="btn btn-primary" type="submit">Find recipes</button>
+          <a class="btn" href="{% url 'cook' %}">Use a photo or camera</a>
+        </div>
+        <p class="note">{{ recipe_count }} recipes to search, ranked by what you already have.</p>
+      </form>
+    </div>
+  </section>
+
+  <section class="section">
+    <div class="container">
+      <div class="section-head"><h2>How it works</h2></div>
+      <ol class="process">
+        <li><h3>Show us your ingredients</h3><p>Type them, upload photos, open the camera or choose a short video. Photos are read once and deleted.</p></li>
+        <li><h3>Check what we found</h3><p>Photo reading is imperfect, so you tick what's right and add what's missing before anything is recommended.</p></li>
+        <li><h3>Cook or create</h3><p>Pick from stored recipes ranked by what you have, or have the AI write a new one with a picture of the finished dish.</p></li>
+      </ol>
+    </div>
+  </section>
+
+  {% if featured %}
+    <section class="section">
+      <div class="container">
+        <div class="section-head"><h2>Try one tonight</h2><a href="{% url 'recipe_list' %}">Browse all recipes</a></div>
+        <div class="grid-cards">{% for r in featured %}{% include "recipes/_card.html" %}{% endfor %}</div>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if created %}
+    <section class="section">
+      <div class="container">
+        <div class="section-head"><h2>Fresh from the AI kitchen</h2><a href="{% url 'gallery' %}">See the gallery</a></div>
+        <div class="grid-cards">{% for r in created %}{% include "recipes/_card.html" %}{% endfor %}</div>
+      </div>
+    </section>
+  {% endif %}
 {% endblock %}

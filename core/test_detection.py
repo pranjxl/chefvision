@@ -209,7 +209,7 @@ class DetectViewTests(TestCase):
         r = self.client.post(self.url, {"images": [upload(), upload("b.png")]}, HTTP_HX_REQUEST="true")
         self.assertTemplateUsed(r, "cook/_review.html")
         self.assertNotContains(r, "<html")
-        self.assertContains(r, "from 2 photos")
+        self.assertContains(r, "From 2 photos")
 
     def test_user_errors_are_422_with_a_readable_message(self):
         self.assertContains(self.client.post(self.url, {}, HTTP_HX_REQUEST="true"), "at least one photo", status_code=422)
@@ -219,16 +219,16 @@ class DetectViewTests(TestCase):
         self.assertContains(self.client.post(self.url, {"images": many}, HTTP_HX_REQUEST="true"), "at most", status_code=422)
 
     def test_detector_unavailable_is_503_and_points_to_typing(self):
-        with mock.patch("core.views.detect_ingredients", side_effect=DetectorUnavailable("model missing")), \
-                self.assertLogs("core.views", level="WARNING"):
+        with mock.patch("core.detection.detect_ingredients", side_effect=DetectorUnavailable("model missing")), \
+                self.assertLogs("core.jobs", level="WARNING"):
             r = self.client.post(self.url, {"images": [upload()]}, HTTP_HX_REQUEST="true")
         self.assertContains(r, "available right now", status_code=503)
         self.assertContains(r, "model missing", status_code=503)
         self.assertContains(r, "type your ingredients", status_code=503)
 
     def test_detection_failure_is_503(self):
-        with mock.patch("core.views.detect_ingredients", side_effect=DetectionError("API timeout")), \
-                self.assertLogs("core.views", level="WARNING"):
+        with mock.patch("core.detection.detect_ingredients", side_effect=DetectionError("API timeout")), \
+                self.assertLogs("core.jobs", level="WARNING"):
             r = self.client.post(self.url, {"images": [upload()]}, HTTP_HX_REQUEST="true")
         self.assertContains(r, "API timeout", status_code=503)
 
@@ -240,7 +240,7 @@ class DetectViewTests(TestCase):
     def test_nothing_found_still_lets_the_user_type(self):
         from .detection import DetectionResult as Result
         empty = Result([], backend="fake", likely_threshold=0.3, images=1)
-        with mock.patch("core.views.detect_ingredients", return_value=empty):
+        with mock.patch("core.detection.detect_ingredients", return_value=empty):
             r = self.client.post(self.url, {"images": [upload()]}, HTTP_HX_REQUEST="true")
         self.assertContains(r, "couldn't spot any ingredients")
         self.assertContains(r, "Did we miss anything?")

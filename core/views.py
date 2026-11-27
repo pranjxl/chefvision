@@ -1,12 +1,14 @@
+import base64
+import io
 import logging
+from types import SimpleNamespace
 
-import redis
 from django.conf import settings
 from django.core.paginator import Paginator
 from django.db import connection
 from django.db.models import Case, IntegerField, Q, Value, When
-from django.http import JsonResponse
-from django.shortcuts import get_object_or_404, render
+from django.http import Http404, HttpResponse, JsonResponse
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 from django.views.decorators.vary import vary_on_headers
@@ -14,13 +16,13 @@ from rest_framework import serializers
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .detection import DetectionError, DetectorUnavailable, detect_ingredients
+from . import jobs
+from .detection import Detection, DetectionResult
 from .detection.images import MAX_IMAGES, ImageError, load_uploads
 from .filters import apply_recipe_filters
 from .forms import CookForm, RecipeFilterForm
-from .generation import GenerationError, GenerationUnavailable, generate_recipe
 from .imaging import enqueue_image
-from .models import Recipe
+from .models import Job, Recipe
 from .retrieval import rank_recipes
 
 logger = logging.getLogger(__name__)
@@ -32,7 +34,10 @@ COOK_LIMITS = (4, 8, 12)   # "about four" recommendations by default, with a "sh
 
 def home(request):
     stored = Recipe.objects.filter(source=Recipe.Source.STORED)
-    return render(request, "home.html", {"recipe_count": stored.count()})
+    featured = list(stored.defer("embedding").order_by("?")[:6])
+    created = list(Recipe.objects.filter(source=Recipe.Source.GENERATED, image_status=Recipe.ImageStatus.READY, image_data__isnull=False)
+                   .defer("image_data", "embedding").order_by("-created_at")[:3])
+    return render(request, "home.html", {"recipe_count": stored.count(), "featured": featured, "created": created})
 
 
 def filter_recipes(params):
@@ -80,7 +85,7 @@ def recipe_list(request):
 
 
 def recipe_detail(request, pk):
-    recipe = get_object_or_404(Recipe, pk=pk)
+    recipe = get_object_or_404(Recipe.objects.defer("image_data"), pk=pk)
     return render(request, "recipes/detail.html", {"recipe": recipe})
 
 
@@ -89,6 +94,8 @@ def _use_htmx_partial(request) -> bool:
 
 
 def _privacy_note() -> str:
+    if settings.JOB_MODE == "remote":
+        return "Photos are sent to our GPU worker, read once and deleted straight away. They are never kept."
     if settings.DETECTOR_BACKEND == "vlm":
         return "Photos are sent to Anthropic's API to identify ingredients. This app does not save them."
     return "Photos are analysed on this computer and are not saved."
@@ -125,52 +132,91 @@ def cook(request):
     return render(request, "cook/_results.html" if _use_htmx_partial(request) else "cook/index.html", context)
 
 
-@require_POST
-def cook_detect(request):
-    """Step 1 -> 2: run ingredient detection on uploaded photos or video frames and show the review step."""
-    review, error, error_title, status = None, None, "", 200
-    try:
-        review = detect_ingredients(load_uploads(request.FILES.getlist("images")))
-    except ImageError as exc:
-        error, error_title, status = str(exc), "We couldn't use those photos", 422
-    except DetectorUnavailable as exc:
-        logger.warning("Ingredient detector unavailable: %s", exc)
-        error, error_title, status = str(exc), "Photo detection isn't available right now", 503
-    except DetectionError as exc:
-        logger.warning("Ingredient detection failed: %s", exc)
-        error, error_title, status = str(exc), "Something went wrong while looking at your photos", 503
-    context = _cook_context(request, review=review, error=error, error_title=error_title)
-    template = "cook/_review.html" if _use_htmx_partial(request) else "cook/index.html"
+def _jpeg_b64(image) -> str:
+    buffer = io.BytesIO()
+    image.save(buffer, "JPEG", quality=85)
+    return base64.b64encode(buffer.getvalue()).decode("ascii")
+
+
+def _refused(request, template, exc, **extra):
+    """A job could not be created (offline worker, rate limit). Shown in the slot the result would have filled."""
+    title = "Please slow down" if isinstance(exc, jobs.RateLimited) else "The AI kitchen is offline"
+    context = _cook_context(request, error=str(exc), error_title=title, **extra)
+    return render(request, template, context, status=exc.http)
+
+
+def _render_job(request, job):
+    """The slot for a job: a waiting indicator that polls itself, the finished result, or the error."""
+    job = jobs.expire_stale(job)
+    if job.status in (Job.Status.QUEUED, Job.Status.RUNNING):
+        context = {"job": job, "online": jobs.worker_online(job.kind)}
+        if _use_htmx_partial(request):
+            return render(request, "cook/_waiting.html", context)
+        return render(request, "cook/index.html", _cook_context(request, waiting_job=job, **context))
+
+    template = "cook/_review.html" if job.kind == Job.Kind.DETECT else "cook/_generated.html"
+    if job.status == Job.Status.FAILED:
+        context = _cook_context(request, error=job.error, error_title=job.result.get("title", "Something went wrong"))
+        status = job.result.get("http", 503)
+    elif job.kind == Job.Kind.DETECT:
+        r = job.result
+        review = DetectionResult(items=[Detection(**d) for d in r["items"]], backend=r["backend"],
+                                 likely_threshold=r["likely_threshold"], images=r["images"])
+        context, status = _cook_context(request, review=review), 200
+    else:   # a written recipe
+        recipe = get_object_or_404(Recipe.objects.defer("image_data"), pk=job.result["recipe_id"])
+        generated = SimpleNamespace(recipe=recipe, have=job.result["have"], missing=job.result["missing"])
+        context, status = {"generated": generated}, 200
+    if not _use_htmx_partial(request):
+        if job.kind == Job.Kind.RECIPE and status == 200:
+            return redirect("recipe_detail", pk=job.result["recipe_id"])
+        template = "cook/index.html"
     return render(request, template, context, status=status)
 
 
 @require_POST
+def cook_detect(request):
+    """Step 1 -> 2: queue ingredient detection for the uploaded photos (or video frames)."""
+    try:
+        images = load_uploads(request.FILES.getlist("images"))
+    except ImageError as exc:
+        context = _cook_context(request, error=str(exc), error_title="We couldn't use those photos")
+        return render(request, "cook/_review.html" if _use_htmx_partial(request) else "cook/index.html", context, status=422)
+    try:
+        job = jobs.submit(Job.Kind.DETECT, {"images": [_jpeg_b64(i) for i in images]}, jobs.client_key(request))
+    except jobs.JobRefused as exc:
+        return _refused(request, "cook/_review.html" if _use_htmx_partial(request) else "cook/index.html", exc)
+    return _render_job(request, job)
+
+
+@require_POST
 def cook_generate(request):
-    """Write a new recipe from the pantry with the local language model and show it as a card."""
+    """Queue a new AI recipe built from the pantry; the result appears in place when the worker finishes."""
     form = CookForm(request.POST)
-    generated, error, error_title, status = None, None, "", 200
-    if not form.is_valid():
-        error, error_title, status = "Those preferences were not valid.", "We couldn't use that request", 422
-    else:
-        data = form.cleaned_data
-        try:
-            generated = generate_recipe(
-                data["ingredients"], diet=data["diet"], max_minutes=int(data["max_minutes"] or 0) or None,
-                high_protein=data["high_protein"], snack=data["snack"], staples=form.assume_staples,
-            )
-            enqueue_image(generated.recipe)
-        except GenerationUnavailable as exc:
-            logger.warning("Recipe generator unavailable: %s", exc)
-            error, error_title, status = str(exc), "Recipe writing isn't available right now", 503
-        except GenerationError as exc:
-            logger.warning("Recipe generation failed: %s", exc)
-            error, error_title, status = str(exc), "We couldn't write that recipe", 503
-    return render(request, "cook/_generated.html",
-                  {"generated": generated, "error": error, "error_title": error_title}, status=status)
+    if not form.is_valid() or not form.cleaned_data["ingredients"].strip(" ,"):
+        message = "Add at least one ingredient first." if form.is_valid() else "Those preferences were not valid."
+        return render(request, "cook/_generated.html",
+                      {"error": message, "error_title": "We couldn't use that request"}, status=422)
+    data = form.cleaned_data
+    payload = {
+        "ingredients": data["ingredients"], "diet": data["diet"], "max_minutes": int(data["max_minutes"] or 0) or None,
+        "high_protein": data["high_protein"], "snack": data["snack"], "staples": form.assume_staples,
+    }
+    try:
+        job = jobs.submit(Job.Kind.RECIPE, payload, jobs.client_key(request))
+    except jobs.JobRefused as exc:
+        title = "Please slow down" if isinstance(exc, jobs.RateLimited) else "The AI kitchen is offline"
+        return render(request, "cook/_generated.html", {"error": str(exc), "error_title": title}, status=exc.http)
+    return _render_job(request, job)
+
+
+def job_status(request, pk):
+    """Polled by the waiting indicator until the job is done."""
+    return _render_job(request, get_object_or_404(Job, pk=pk))
 
 
 def _generated_recipe_or_404(pk):
-    return get_object_or_404(Recipe, pk=pk, source=Recipe.Source.GENERATED)
+    return get_object_or_404(Recipe.objects.defer("image_data"), pk=pk, source=Recipe.Source.GENERATED)
 
 
 def recipe_image(request, pk):
@@ -178,13 +224,40 @@ def recipe_image(request, pk):
     return render(request, "recipes/_image.html", {"recipe": _generated_recipe_or_404(pk)})
 
 
+def recipe_image_file(request, pk):
+    """The picture itself, served from the database with long caching (the URL changes when it is redrawn)."""
+    row = Recipe.objects.filter(pk=pk, source=Recipe.Source.GENERATED).values_list("image_data", "image_seed").first()
+    if not row or not row[0]:
+        raise Http404("No image")
+    response = HttpResponse(bytes(row[0]), content_type="image/jpeg")
+    response["Cache-Control"] = "public, max-age=86400"
+    response["ETag"] = f'"{pk}-{row[1]}"'
+    return response
+
+
 @require_POST
 def recipe_image_retry(request, pk):
     """Draw the dish again (after a failure, a stalled job, or just for a different picture)."""
     recipe = _generated_recipe_or_404(pk)
     if recipe.image_status != Recipe.ImageStatus.PENDING or recipe.image_is_stale:
-        recipe = enqueue_image(recipe)
+        try:
+            jobs.check_limits(jobs.client_key(request))
+            recipe = enqueue_image(recipe)
+        except jobs.JobRefused as exc:
+            Recipe.objects.filter(pk=pk).update(image_status=Recipe.ImageStatus.FAILED, image_error=str(exc)[:200])
+            recipe = _generated_recipe_or_404(pk)
     return render(request, "recipes/_image.html", {"recipe": recipe})
+
+
+def gallery(request):
+    """Recent AI creations: a showcase that also works while the GPU worker is offline."""
+    recipes = (Recipe.objects.filter(source=Recipe.Source.GENERATED, image_status=Recipe.ImageStatus.READY, image_data__isnull=False)
+               .defer("image_data", "embedding").order_by("-created_at")[:24])
+    return render(request, "gallery.html", {"recipes": recipes})
+
+
+def about(request):
+    return render(request, "about.html", {"stored_count": Recipe.objects.filter(source=Recipe.Source.STORED).count()})
 
 
 class MatchRequestSerializer(serializers.Serializer):
@@ -236,17 +309,10 @@ def _check_database() -> dict:
         return {"ok": False, "error": str(exc)}
 
 
-def _check_redis() -> dict:
-    try:
-        client = redis.Redis.from_url(settings.REDIS_URL, socket_connect_timeout=2)
-        return {"ok": bool(client.ping())}
-    except Exception as exc:  # noqa: BLE001
-        return {"ok": False, "error": str(exc)}
-
-
 def health(request):
-    checks = {"database": _check_database(), "redis": _check_redis()}
+    checks = {"database": _check_database()}
     healthy = all(c["ok"] for c in checks.values())
+    checks["ai_worker"] = {"online": jobs.worker_online(), "mode": settings.JOB_MODE}   # informational, never fails the check
     return JsonResponse(
         {"status": "ok" if healthy else "degraded", "checks": checks},
         status=200 if healthy else 503,

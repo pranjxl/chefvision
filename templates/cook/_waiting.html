@@ -1,0 +1,10 @@
+{# A queued or running AI job. It polls itself and is replaced by the result (or an error) when done. #}
+<div class="waiting" id="job-{{ job.pk }}" role="status"
+     hx-get="{% url 'job_status' job.pk %}" hx-trigger="every 1500ms" hx-swap="outerHTML">
+  <span class="spinner" aria-hidden="true"></span>
+  <div>
+    <strong>{% if job.kind == "detect" %}Reading your photos…{% elif job.kind == "recipe" %}Writing your recipe…{% else %}Drawing your dish…{% endif %}</strong>
+    <p>{% if job.status == "queued" %}Waiting for the AI kitchen to pick this up.{% else %}The AI kitchen is working on it.{% endif %}</p>
+    {% if not online %}<p class="note warn">The AI kitchen looks offline. We'll keep waiting for a little while.</p>{% endif %}
+  </div>
+</div>

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}AI gallery · ChefVision{% endblock %}
+{% block content %}
+  <div class="container">
+    <div class="page-head">
+      <h1>AI gallery</h1>
+      <p>Recipes the AI kitchen wrote for visitors, with the dish pictures a diffusion model drew for them. They are illustrations, not photos, and the recipes have not been tested by a cook.</p>
+    </div>
+    {% if recipes %}
+      <div class="gallery-grid">
+        {% for r in recipes %}
+          <a href="{% url 'recipe_detail' r.pk %}">
+            <img src="{% url 'recipe_image_file' r.pk %}?v={{ r.image_seed }}" alt="AI-generated picture of {{ r.name }}" width="512" height="512" loading="lazy">
+            <div class="cap">{{ r.name }}</div>
+          </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty">
+        <strong>Nothing here yet.</strong>
+        Cook with your ingredients and choose "Write a new recipe" to be the first.
+        <p style="margin-top:14px"><a class="btn btn-primary" href="{% url 'cook' %}">Cook with what I have</a></p>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

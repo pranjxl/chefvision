@@ -1,0 +1,1 @@
+{% load chef %}{% if recipe.source == "generated" and recipe.image_status == "ready" %}<div class="tile"><img src="{% url 'recipe_image_file' recipe.pk %}?v={{ recipe.image_seed }}" alt="" width="512" height="512" loading="lazy"></div>{% else %}<div class="tile {{ recipe|dish_tone }}" aria-hidden="true">{{ recipe|dish_emoji }}</div>{% endif %}

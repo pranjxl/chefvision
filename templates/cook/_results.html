@@ -9,57 +9,61 @@
 
   {% if result.items %}
     <p class="count">{{ result.candidates }} recipe{{ result.candidates|pluralize }} use at least one of these. Showing the best {{ result.items|length }}.</p>
-    <div class="grid">
+    <div class="grid-cards">
       {% for item in result.items %}
-        <a class="card" href="{% url 'recipe_detail' item.recipe.pk %}">
-          <div class="title-row">
-            <span class="diet-mark{% if not item.recipe.is_veg %} nonveg{% endif %}" title="{{ item.recipe.get_diet_display }}"></span>
-            <h3>{{ item.recipe.name }}</h3>
-          </div>
-          <div class="meta">
-            <span>{{ item.recipe.minutes }} min</span>
-            {% if item.recipe.protein_g is not None %}<span>{{ item.recipe.protein_g|floatformat:0 }} g protein</span>{% endif %}
-          </div>
-          <div>
-            <div class="match-line">
-              <span>You have <strong>{{ item.have|length }} of {{ item.considered }}</strong></span>
-              <span>{{ item.coverage_pct }}% match</span>
+        <a class="recipe-card" href="{% url 'recipe_detail' item.recipe.pk %}">
+          {% include "recipes/_tile.html" with recipe=item.recipe %}
+          <div class="body">
+            <div class="title-row">
+              <span class="diet-mark{% if not item.recipe.is_veg %} nonveg{% endif %}" title="{{ item.recipe.get_diet_display }}"></span>
+              <h3>{{ item.recipe.name }}</h3>
             </div>
-            <div class="bar" role="img" aria-label="{{ item.coverage_pct }} percent of ingredients available"><span style="width:{{ item.coverage_pct }}%"></span></div>
-          </div>
-          {% if item.missing %}
-            <div>
-              <div class="label">Missing</div>
-              <div class="chips wrap">
-                {% for name in item.missing|slice:":6" %}<span class="chip miss">{{ name }}</span>{% endfor %}
-                {% if item.missing|length > 6 %}<span class="chip plain">+{{ item.missing|length|add:"-6" }} more</span>{% endif %}
+            <div class="meta">
+              <span>{{ item.recipe.minutes }} min</span>
+              {% if item.recipe.protein_g is not None %}<span>{{ item.recipe.protein_g|floatformat:0 }} g protein</span>{% endif %}
+            </div>
+            <div class="match">
+              <div class="match-line">
+                <span>You have <strong>{{ item.have|length }} of {{ item.considered }}</strong></span>
+                <span>{{ item.coverage_pct }}% match</span>
               </div>
+              <div class="bar" role="img" aria-label="{{ item.coverage_pct }} percent of ingredients available"><span style="width:{{ item.coverage_pct }}%"></span></div>
             </div>
-          {% else %}
-            <div class="chips"><span class="chip have">Nothing missing</span></div>
-          {% endif %}
-          {% if item.approx %}
-            <div class="approx">Close match: {% for you, needs in item.approx|slice:":3" %}{{ you }} for {{ needs }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
-          {% endif %}
+            {% if item.missing %}
+              <div>
+                <div class="card-label">Missing</div>
+                <div class="chips">
+                  {% for name in item.missing|slice:":6" %}<span class="chip miss">{{ name }}</span>{% endfor %}
+                  {% if item.missing|length > 6 %}<span class="chip plain">+{{ item.missing|length|add:"-6" }} more</span>{% endif %}
+                </div>
+              </div>
+            {% else %}
+              <div class="chips"><span class="chip have">Nothing missing</span></div>
+            {% endif %}
+            {% if item.approx %}
+              <div class="approx">Close match: {% for you, needs in item.approx|slice:":3" %}{{ you }} for {{ needs }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
+            {% endif %}
+          </div>
         </a>
       {% endfor %}
     </div>
     {% if more_query %}
       <p class="more">
-        <a class="btn ghost" href="?{{ more_query }}" hx-get="{% url 'cook' %}?{{ more_query }}" hx-target="#results"
+        <a class="btn" href="?{{ more_query }}" hx-get="{% url 'cook' %}?{{ more_query }}" hx-target="#results"
            hx-push-url="true" hx-swap="innerHTML">Show more recipes</a>
       </p>
     {% endif %}
   {% else %}
     <div class="empty">
       <strong>No recipes use those ingredients with these filters.</strong>
-      <p>Try adding more ingredients, or removing a filter such as diet or time.</p>
+      Try adding more ingredients, or removing a filter such as diet or time.
     </div>
   {% endif %}
+
   <section class="panel generate" aria-labelledby="gen-title">
-    <h2 id="gen-title" class="step-title">Want something new?</h2>
-    <p class="note">Our recipes not quite right? The local AI model can write a new recipe from your ingredients. It is checked against your pantry, but always use your own judgement on allergens and food safety.</p>
-    <form hx-post="{% url 'cook_generate' %}" hx-target="#generated" hx-swap="innerHTML" hx-indicator="#gen-spinner" hx-disabled-elt="find button">
+    <h2 id="gen-title">Want something new?</h2>
+    <p class="note">None of these quite right? The AI can write a new recipe from your ingredients and draw the dish. It's checked against your pantry, but always use your own judgement on allergens and food safety.</p>
+    <form style="margin-top:14px" hx-post="{% url 'cook_generate' %}" hx-target="#generated" hx-swap="innerHTML" hx-indicator="#gen-spinner" hx-disabled-elt="find button">
       {% csrf_token %}
       <input type="hidden" name="ingredients" value="{{ result.ingredients|join:', ' }}">
       <input type="hidden" name="diet" value="{{ form.diet.value|default:'' }}">
@@ -67,9 +71,9 @@
       <input type="hidden" name="staples" value="{{ form.staples.value|default:'yes' }}">
       {% if form.high_protein.value %}<input type="hidden" name="high_protein" value="on">{% endif %}
       {% if form.snack.value %}<input type="hidden" name="snack" value="on">{% endif %}
-      <div class="row">
-        <button class="submit" type="submit">Write a new recipe</button>
-        <span id="gen-spinner" class="htmx-indicator" role="status">Writing your recipe… this can take up to a minute the first time.</span>
+      <div class="btn-row">
+        <button class="btn btn-primary" type="submit">Write a new recipe</button>
+        <span id="gen-spinner" class="htmx-indicator" role="status">Sending your request…</span>
       </div>
     </form>
     <div id="generated" aria-live="polite"></div>
@@ -79,6 +83,6 @@
 {% else %}
   <div class="empty">
     <strong>What is in your kitchen?</strong>
-    <p>Try “chicken, tomato, rice” or “paneer, spinach, onion”.</p>
+    Try "chicken, tomato, rice" or "paneer, spinach, onion".
   </div>
 {% endif %}

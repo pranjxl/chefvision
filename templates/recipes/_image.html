@@ -3,26 +3,26 @@
   {% if recipe.image_status == "pending" and not recipe.image_is_stale %}
     hx-get="{% url 'recipe_image' recipe.pk %}" hx-trigger="every 2s" hx-swap="outerHTML"
   {% endif %}>
-  {% if recipe.image_status == "ready" and recipe.image %}
-    <img src="{{ recipe.image.url }}" width="512" height="512" alt="AI-generated picture of {{ recipe.name }}">
+  {% if recipe.image_status == "ready" %}
+    <img src="{% url 'recipe_image_file' recipe.pk %}?v={{ recipe.image_seed }}" width="512" height="512" alt="AI-generated picture of {{ recipe.name }}">
     <figcaption>AI-generated illustration, not a photo of this exact dish.</figcaption>
     <form method="post" action="{% url 'recipe_image_retry' recipe.pk %}" hx-post="{% url 'recipe_image_retry' recipe.pk %}"
           hx-target="#dish-image-{{ recipe.pk }}" hx-swap="outerHTML">
-      {% csrf_token %}<button class="btn ghost" type="submit">Draw it again</button>
+      {% csrf_token %}<button class="btn btn-small" type="submit">Draw it again</button>
     </form>
   {% elif recipe.image_status == "pending" and not recipe.image_is_stale %}
-    <div class="placeholder" role="status">Drawing your dish…<br>this takes a few seconds on the GPU.</div>
+    <div class="placeholder" role="status">Drawing your dish…<br>This takes a few seconds on the GPU.</div>
   {% elif recipe.image_status == "pending" %}
-    <div class="placeholder" role="alert">The image is taking too long. The image worker may not be running.</div>
+    <div class="placeholder" role="alert">The picture is taking too long. The AI kitchen may be offline.</div>
     <form method="post" action="{% url 'recipe_image_retry' recipe.pk %}" hx-post="{% url 'recipe_image_retry' recipe.pk %}"
           hx-target="#dish-image-{{ recipe.pk }}" hx-swap="outerHTML">
-      {% csrf_token %}<button class="btn ghost" type="submit">Try again</button>
+      {% csrf_token %}<button class="btn btn-small" type="submit">Try again</button>
     </form>
   {% else %}
     {% if recipe.image_status == "failed" %}<p class="note" role="alert">{{ recipe.image_error|default:"The picture could not be made." }}</p>{% endif %}
     <form method="post" action="{% url 'recipe_image_retry' recipe.pk %}" hx-post="{% url 'recipe_image_retry' recipe.pk %}"
           hx-target="#dish-image-{{ recipe.pk }}" hx-swap="outerHTML">
-      {% csrf_token %}<button class="btn ghost" type="submit">{% if recipe.image_status == "failed" %}Try again{% else %}Draw this dish{% endif %}</button>
+      {% csrf_token %}<button class="btn btn-small" type="submit">{% if recipe.image_status == "failed" %}Try again{% else %}Draw this dish{% endif %}</button>
     </form>
   {% endif %}
 </figure>

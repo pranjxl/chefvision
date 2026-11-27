@@ -6,14 +6,15 @@
   </section>
 {% elif review %}
   <section class="panel review" aria-labelledby="review-title">
-    <h2 id="review-title" class="step-title">2. Is this right? <small>from {{ review.images }} photo{{ review.images|pluralize }}</small></h2>
+    <h2 id="review-title">Is this right?</h2>
+    <p class="note">From {{ review.images }} photo{{ review.images|pluralize }}. Tick what you have.</p>
     <form class="cook-form" action="{% url 'cook' %}" method="get"
           hx-get="{% url 'cook' %}" hx-target="#results" hx-push-url="true" hx-swap="innerHTML show:#results:top">
       {% if review.likely %}
         <fieldset>
           <legend>We think you have</legend>
           {% for d in review.likely %}
-            <label class="check"><input type="checkbox" name="detected" value="{{ d.name }}" checked> {{ d.name }}{% if d.frames > 1 %} <small title="seen in {{ d.frames }} of {{ review.images }} photos">×{{ d.frames }}</small>{% endif %}</label>
+            <label class="ingredient-pick"><input type="checkbox" name="detected" value="{{ d.name }}" checked> {{ d.name }}{% if d.frames > 1 %} <small title="seen in {{ d.frames }} of {{ review.images }} photos">×{{ d.frames }}</small>{% endif %}</label>
           {% endfor %}
         </fieldset>
       {% endif %}
@@ -21,7 +22,7 @@
         <fieldset>
           <legend>Not sure. Tick the ones that are right</legend>
           {% for d in review.maybe %}
-            <label class="check"><input type="checkbox" name="detected" value="{{ d.name }}"> {{ d.name }}</label>
+            <label class="ingredient-pick"><input type="checkbox" name="detected" value="{{ d.name }}"> {{ d.name }}</label>
           {% endfor %}
         </fieldset>
       {% endif %}
@@ -29,13 +30,13 @@
         <p>We couldn't spot any ingredients. Try a clearer, closer photo, or add them below.</p>
       {% endif %}
 
-      <label class="field" for="rv_ingredients">Did we miss anything?</label>
+      <label class="field-label" for="rv_ingredients">Did we miss anything?</label>
       <input type="text" id="rv_ingredients" name="ingredients" maxlength="600" autocomplete="off"
              placeholder="Add or correct ingredients, e.g. eggs, garlic, rice">
-      <p class="note">Photos can show what is visible. They can't show quantities, freshness or what's inside jars and the fridge, so add anything missing here.</p>
+      <p class="note">Photos show what is visible. They can't show quantities, freshness or what's inside jars and the fridge, so add anything missing here.</p>
 
       {% include "cook/_constraints.html" with f=review_form %}
-      <button class="submit" type="submit">Find recipes</button>
+      <p style="margin-top:18px"><button class="btn btn-primary" type="submit">Find recipes</button></p>
     </form>
   </section>
 {% endif %}

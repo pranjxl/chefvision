@@ -64,6 +64,18 @@
     render();
   }
 
+  // ---- drag and drop onto the dropzone
+  var dropzone = document.getElementById("dropzone");
+  if (dropzone) {
+    ["dragenter", "dragover"].forEach(function (t) {
+      dropzone.addEventListener(t, function (e) { e.preventDefault(); dropzone.classList.add("over"); });
+    });
+    ["dragleave", "drop"].forEach(function (t) {
+      dropzone.addEventListener(t, function (e) { e.preventDefault(); dropzone.classList.remove("over"); });
+    });
+    dropzone.addEventListener("drop", function (e) { if (e.dataTransfer && e.dataTransfer.files) add(e.dataTransfer.files); });
+  }
+
   // ---- photos
   photoInput.addEventListener("change", function () {
     add(photoInput.files);

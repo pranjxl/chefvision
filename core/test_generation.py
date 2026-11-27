@@ -202,16 +202,14 @@ class GenerateViewTests(TestCase):
         self.assertEqual(self.post(diet="bogus").status_code, 422)
 
     def test_empty_pantry_is_a_clear_error(self):
-        with self.assertLogs("core.views", "WARNING"):
-            r = self.client.post(reverse("cook_generate"), {"ingredients": ""}, HTTP_HX_REQUEST="true")
-        self.assertEqual(r.status_code, 503)
-        self.assertContains(r, "Add at least one ingredient", status_code=503)
+        r = self.client.post(reverse("cook_generate"), {"ingredients": ""}, HTTP_HX_REQUEST="true")
+        self.assertContains(r, "Add at least one ingredient", status_code=422)
 
     @override_settings(LLM_BACKEND="ollama", OLLAMA_URL="http://127.0.0.1:9")
     def test_ollama_down_is_503_with_help(self):
         from .generation import _build
         _build.cache_clear()
-        with self.assertLogs("core.views", "WARNING"):
+        with self.assertLogs("core.jobs", "WARNING"):
             r = self.post()
         _build.cache_clear()
         self.assertContains(r, "isn&#x27;t available right now", status_code=503)
