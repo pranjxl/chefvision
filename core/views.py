@@ -1,3 +1,5 @@
+import logging
+
 import redis
 from django.conf import settings
 from django.core.paginator import Paginator
@@ -6,17 +8,26 @@ from django.db.models import Case, IntegerField, Q, Value, When
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, render
 from django.urls import reverse
+from django.views.decorators.http import require_POST
 from django.views.decorators.vary import vary_on_headers
 from rest_framework import serializers
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
+from .detection import DetectionError, DetectorUnavailable, detect_ingredients
+from .detection.images import MAX_IMAGES, ImageError, load_uploads
 from .filters import apply_recipe_filters
 from .forms import CookForm, RecipeFilterForm
+from .generation import GenerationError, GenerationUnavailable, generate_recipe
+from .imaging import enqueue_image
 from .models import Recipe
 from .retrieval import rank_recipes
 
+logger = logging.getLogger(__name__)
+
 PAGE_SIZE = 12
+MAX_DETECTED = 40
+COOK_LIMITS = (4, 8, 12)   # "about four" recommendations by default, with a "show more" step
 
 
 def home(request):
@@ -73,21 +84,107 @@ def recipe_detail(request, pk):
     return render(request, "recipes/detail.html", {"recipe": recipe})
 
 
+def _use_htmx_partial(request) -> bool:
+    return bool(request.htmx) and not request.htmx.history_restore_request
+
+
+def _privacy_note() -> str:
+    if settings.DETECTOR_BACKEND == "vlm":
+        return "Photos are sent to Anthropic's API to identify ingredients. This app does not save them."
+    return "Photos are analysed on this computer and are not saved."
+
+
+def _cook_context(request, **extra):
+    context = {"form": CookForm(), "review_form": CookForm(auto_id="rv_%s"), "max_images": MAX_IMAGES,
+               "privacy_note": _privacy_note(), "result": None, "searched": False, "review": None, "error": None}
+    context.update(extra)
+    return context
+
+
 @vary_on_headers("HX-Request")
 def cook(request):
-    """'Cook with my ingredients' (manual entry; photo / camera input arrives in Phase 3)."""
+    """'Cook with my ingredients': ranked recipes for typed and/or photo-detected ingredients."""
     searched = bool(request.GET)
     form = CookForm(request.GET or None)
-    result = None
-    if searched and form.is_valid() and form.cleaned_data["ingredients"].strip():
+    result, more_query = None, ""
+    if searched and form.is_valid():
         data = form.cleaned_data
-        result = rank_recipes(
-            data["ingredients"], diet=data["diet"], high_protein=data["high_protein"], snack=data["snack"],
-            max_minutes=data["max_minutes"], staples=form.assume_staples, limit=8,
-        )
-    context = {"form": form, "result": result, "searched": searched}
-    htmx = request.htmx and not request.htmx.history_restore_request
-    return render(request, "cook/_results.html" if htmx else "cook/index.html", context)
+        detected = [d for d in request.GET.getlist("detected") if d.strip()][:MAX_DETECTED]
+        pantry = ", ".join([*detected, data["ingredients"]])
+        if pantry.strip(" ,"):
+            limit = data["limit"] if data["limit"] in COOK_LIMITS else COOK_LIMITS[0]
+            result = rank_recipes(
+                pantry, diet=data["diet"], high_protein=data["high_protein"], snack=data["snack"],
+                max_minutes=data["max_minutes"], staples=form.assume_staples, limit=limit,
+            )
+            if result.candidates > len(result.items) and limit < COOK_LIMITS[-1]:
+                params = request.GET.copy()
+                params["limit"] = COOK_LIMITS[COOK_LIMITS.index(limit) + 1]
+                more_query = params.urlencode()
+    context = _cook_context(request, form=form, result=result, searched=searched, more_query=more_query)
+    return render(request, "cook/_results.html" if _use_htmx_partial(request) else "cook/index.html", context)
+
+
+@require_POST
+def cook_detect(request):
+    """Step 1 -> 2: run ingredient detection on uploaded photos or video frames and show the review step."""
+    review, error, error_title, status = None, None, "", 200
+    try:
+        review = detect_ingredients(load_uploads(request.FILES.getlist("images")))
+    except ImageError as exc:
+        error, error_title, status = str(exc), "We couldn't use those photos", 422
+    except DetectorUnavailable as exc:
+        logger.warning("Ingredient detector unavailable: %s", exc)
+        error, error_title, status = str(exc), "Photo detection isn't available right now", 503
+    except DetectionError as exc:
+        logger.warning("Ingredient detection failed: %s", exc)
+        error, error_title, status = str(exc), "Something went wrong while looking at your photos", 503
+    context = _cook_context(request, review=review, error=error, error_title=error_title)
+    template = "cook/_review.html" if _use_htmx_partial(request) else "cook/index.html"
+    return render(request, template, context, status=status)
+
+
+@require_POST
+def cook_generate(request):
+    """Write a new recipe from the pantry with the local language model and show it as a card."""
+    form = CookForm(request.POST)
+    generated, error, error_title, status = None, None, "", 200
+    if not form.is_valid():
+        error, error_title, status = "Those preferences were not valid.", "We couldn't use that request", 422
+    else:
+        data = form.cleaned_data
+        try:
+            generated = generate_recipe(
+                data["ingredients"], diet=data["diet"], max_minutes=int(data["max_minutes"] or 0) or None,
+                high_protein=data["high_protein"], snack=data["snack"], staples=form.assume_staples,
+            )
+            enqueue_image(generated.recipe)
+        except GenerationUnavailable as exc:
+            logger.warning("Recipe generator unavailable: %s", exc)
+            error, error_title, status = str(exc), "Recipe writing isn't available right now", 503
+        except GenerationError as exc:
+            logger.warning("Recipe generation failed: %s", exc)
+            error, error_title, status = str(exc), "We couldn't write that recipe", 503
+    return render(request, "cook/_generated.html",
+                  {"generated": generated, "error": error, "error_title": error_title}, status=status)
+
+
+def _generated_recipe_or_404(pk):
+    return get_object_or_404(Recipe, pk=pk, source=Recipe.Source.GENERATED)
+
+
+def recipe_image(request, pk):
+    """The dish-image slot for an AI recipe. HTMX polls this while the image is being drawn."""
+    return render(request, "recipes/_image.html", {"recipe": _generated_recipe_or_404(pk)})
+
+
+@require_POST
+def recipe_image_retry(request, pk):
+    """Draw the dish again (after a failure, a stalled job, or just for a different picture)."""
+    recipe = _generated_recipe_or_404(pk)
+    if recipe.image_status != Recipe.ImageStatus.PENDING or recipe.image_is_stale:
+        recipe = enqueue_image(recipe)
+    return render(request, "recipes/_image.html", {"recipe": recipe})
 
 
 class MatchRequestSerializer(serializers.Serializer):
@@ -120,6 +217,7 @@ def api_match(request):
                 "minutes": item.recipe.minutes, "url": reverse("recipe_detail", args=[item.recipe.pk]),
                 "score": round(item.score, 4), "coverage": round(item.coverage, 4), "usage": round(item.usage, 4),
                 "similarity": round(item.similarity, 4), "have": item.have, "missing": item.missing,
+                "approx": [{"you_have": u, "recipe_needs": r} for u, r in item.approx],
             }
             for item in result.items
         ],

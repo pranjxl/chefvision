@@ -35,6 +35,7 @@ class CookForm(forms.Form):
     high_protein = forms.BooleanField(required=False, label="High protein")
     snack = forms.BooleanField(required=False, label="Snacks")
     staples = forms.ChoiceField(required=False, choices=STAPLES)
+    limit = forms.TypedChoiceField(required=False, choices=[(4, "4"), (8, "8"), (12, "12")], coerce=int, empty_value=4)
 
     @property
     def assume_staples(self) -> bool:

@@ -36,17 +36,44 @@
               </div>
             </div>
           {% else %}
-            <div class="chips"><span class="chip have">You have everything</span></div>
+            <div class="chips"><span class="chip have">Nothing missing</span></div>
+          {% endif %}
+          {% if item.approx %}
+            <div class="approx">Close match: {% for you, needs in item.approx|slice:":3" %}{{ you }} for {{ needs }}{% if not forloop.last %}, {% endif %}{% endfor %}</div>
           {% endif %}
         </a>
       {% endfor %}
     </div>
+    {% if more_query %}
+      <p class="more">
+        <a class="btn ghost" href="?{{ more_query }}" hx-get="{% url 'cook' %}?{{ more_query }}" hx-target="#results"
+           hx-push-url="true" hx-swap="innerHTML">Show more recipes</a>
+      </p>
+    {% endif %}
   {% else %}
     <div class="empty">
       <strong>No recipes use those ingredients with these filters.</strong>
       <p>Try adding more ingredients, or removing a filter such as diet or time.</p>
     </div>
   {% endif %}
+  <section class="panel generate" aria-labelledby="gen-title">
+    <h2 id="gen-title" class="step-title">Want something new?</h2>
+    <p class="note">Our recipes not quite right? The local AI model can write a new recipe from your ingredients. It is checked against your pantry, but always use your own judgement on allergens and food safety.</p>
+    <form hx-post="{% url 'cook_generate' %}" hx-target="#generated" hx-swap="innerHTML" hx-indicator="#gen-spinner" hx-disabled-elt="find button">
+      {% csrf_token %}
+      <input type="hidden" name="ingredients" value="{{ result.ingredients|join:', ' }}">
+      <input type="hidden" name="diet" value="{{ form.diet.value|default:'' }}">
+      <input type="hidden" name="max_minutes" value="{{ form.max_minutes.value|default:'' }}">
+      <input type="hidden" name="staples" value="{{ form.staples.value|default:'yes' }}">
+      {% if form.high_protein.value %}<input type="hidden" name="high_protein" value="on">{% endif %}
+      {% if form.snack.value %}<input type="hidden" name="snack" value="on">{% endif %}
+      <div class="row">
+        <button class="submit" type="submit">Write a new recipe</button>
+        <span id="gen-spinner" class="htmx-indicator" role="status">Writing your recipe… this can take up to a minute the first time.</span>
+      </div>
+    </form>
+    <div id="generated" aria-live="polite"></div>
+  </section>
 {% elif searched %}
   <div class="empty"><strong>Add at least one ingredient to get started.</strong></div>
 {% else %}

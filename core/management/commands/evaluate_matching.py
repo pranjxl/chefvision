@@ -12,10 +12,11 @@ import time
 from pathlib import Path
 
 from django.core.management.base import BaseCommand, CommandError
+from django.db.models import Count
 
 from core.embeddings import EmbedderUnavailable, get_embedder
 from core.matching import Weights, is_staple
-from core.models import Recipe
+from core.models import Ingredient, Recipe
 from core.retrieval import default_weights, rank_recipes
 
 CUTOFF = 50  # a recipe not in the top 50 counts as a miss
@@ -28,12 +29,16 @@ class Command(BaseCommand):
         parser.add_argument("--n", type=int, default=200, help="Number of query recipes (default 200).")
         parser.add_argument("--keep", type=float, default=0.6, help="Fraction of ingredients revealed (default 0.6).")
         parser.add_argument("--min-ingredients", type=int, default=4, help="Skip recipes with fewer non-staple ingredients.")
+        parser.add_argument(
+            "--wrong", type=int, default=0,
+            help="Add this many wrong (but common) ingredients to every pantry, mimicking detector mistakes.",
+        )
         parser.add_argument("--seed", type=int, default=7)
         parser.add_argument("--backend", default=None, help="Embedding backend override.")
         parser.add_argument("--markdown", default=None, help="Also write the results table to this file.")
         parser.add_argument("--json", dest="json_path", default=None, help="Also write raw metrics to this file.")
 
-    def handle(self, *args, n, keep, min_ingredients, seed, backend, markdown, json_path, **options):
+    def handle(self, *args, n, keep, min_ingredients, wrong, seed, backend, markdown, json_path, **options):
         try:
             embedder = get_embedder(backend)
         except EmbedderUnavailable as exc:
@@ -49,19 +54,31 @@ class Command(BaseCommand):
                 pool.append((recipe.pk, sorted(names)))
         pool.sort()
         rng.shuffle(pool)
+        # Wrong ingredients are drawn from the most common ones, because those are what a detector confuses.
+        common = [
+            name for name in Ingredient.objects.annotate(n=Count("recipes")).order_by("-n", "name").values_list("name", flat=True)[:150]
+            if not is_staple(name)
+        ]
         queries = []
         for pk, names in pool[:n]:
             k = max(2, math.ceil(len(names) * keep))
-            queries.append((pk, rng.sample(names, k)))
+            pantry = rng.sample(names, k)
+            if wrong:
+                own = set(names)
+                pantry += rng.sample([c for c in common if c not in own], min(wrong, len(common)))
+            queries.append((pk, pantry))
         if not queries:
             raise CommandError("Not enough recipes with enough ingredients to evaluate.")
 
         base = default_weights()
         methods = {
-            "Coverage only (naive)": dict(weights=Weights(coverage=1.0, usage=0.0, similarity=0.0, missing=0.0), candidates="matching"),
+            "Coverage only (naive)": dict(
+                weights=Weights(coverage=1.0, usage=0.0, similarity=0.0, missing=0.0, prior=0.0), candidates="matching"),
             "Overlap (coverage + usage + missing)": dict(
-                weights=Weights(coverage=base.coverage, usage=base.usage, similarity=0.0, missing=base.missing), candidates="matching"),
-            "Semantic only": dict(weights=Weights(coverage=0.0, usage=0.0, similarity=1.0, missing=0.0), candidates="all"),
+                weights=Weights(coverage=base.coverage, usage=base.usage, similarity=0.0, missing=base.missing, prior=base.prior),
+                candidates="matching"),
+            "Semantic only": dict(
+                weights=Weights(coverage=0.0, usage=0.0, similarity=1.0, missing=0.0, prior=0.0), candidates="all"),
             "Hybrid (all signals)": dict(weights=base, candidates="matching"),
         }
 
@@ -80,7 +97,8 @@ class Command(BaseCommand):
             raw[label] = {"recall@1": hit(1), "recall@5": hit(5), "recall@10": hit(10), "mrr": mrr, "ms_per_query": statistics.mean(times)}
 
         lines = [
-            f"Self-retrieval benchmark: {len(queries)} queries, {int(keep * 100)}% of ingredients revealed, "
+            f"Self-retrieval benchmark: {len(queries)} queries over {len(Recipe.objects.filter(source=Recipe.Source.STORED))} recipes, "
+            f"{int(keep * 100)}% of ingredients revealed, {wrong} wrong ingredient(s) added, "
             f"backend '{embedder.name}', weights {base}.",
             "",
             "| Method | Recall@1 | Recall@5 | Recall@10 | MRR | ms/query |",
@@ -95,4 +113,4 @@ class Command(BaseCommand):
         if markdown:
             Path(markdown).write_text(report + "\n", encoding="utf-8")
         if json_path:
-            Path(json_path).write_text(json.dumps({"queries": len(queries), "keep": keep, "methods": raw}, indent=2), encoding="utf-8")
+            Path(json_path).write_text(json.dumps({"queries": len(queries), "keep": keep, "wrong": wrong, "methods": raw}, indent=2), encoding="utf-8")

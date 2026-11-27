@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Page not found · ChefVision{% endblock %}
+{% block content %}
+  <div class="empty">
+    <strong>We couldn't find that page.</strong>
+    <p>The recipe may have been removed. <a href="{% url 'recipe_list' %}">Browse recipes</a> or <a href="{% url 'cook' %}">cook with what you have</a>.</p>
+  </div>
+{% endblock %}

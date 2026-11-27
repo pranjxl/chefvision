@@ -5,6 +5,7 @@ a list of normalized names too. For every recipe ingredient we ask: does the use
 """
 import re
 from dataclasses import dataclass
+from functools import lru_cache
 
 from .ingredients import normalize_ingredient
 
@@ -31,8 +32,9 @@ STAPLES = frozenset({
 _SPLIT = re.compile(r"[,;\n]+")
 
 
+@lru_cache(maxsize=200_000)
 def canonical(name: str) -> frozenset[str]:
-    """Token set for comparing two ingredient names, ignoring descriptor words."""
+    """Token set for comparing two ingredient names, ignoring descriptor words (cached: it is hot)."""
     tokens = frozenset(name.split())
     core = tokens - DESCRIPTORS
     return core or tokens
@@ -72,6 +74,8 @@ class Overlap:
     missing: list[str]
     coverage: float  # share of the recipe's ingredients the user has, in [0, 1] ("can I make it?")
     usage: float     # share of the user's ingredients the recipe uses, in [0, 1] ("does it use what I have?")
+    # (user ingredient, recipe ingredient) pairs matched only approximately, e.g. ("rice", "basmati rice").
+    approx: tuple[tuple[str, str], ...] = ()
 
     @property
     def considered(self) -> int:
@@ -82,14 +86,21 @@ def score_overlap(user: list[str], recipe_ingredients: list[str], staples: bool 
     """Compare a pantry with one recipe. With `staples`, salt/oil/water/... are ignored entirely."""
     have: list[str] = []
     missing: list[str] = []
+    approx: list[tuple[str, str]] = []
     earned = 0.0
     for name in recipe_ingredients:
         if staples and is_staple(name):
             continue
-        credit = max((match_credit(u, name) for u in user), default=0.0)
+        credit, best = 0.0, ""
+        for u in user:
+            c = match_credit(u, name)
+            if c > credit:
+                credit, best = c, u
         if credit > 0:
             have.append(name)
             earned += credit
+            if credit < 1.0:
+                approx.append((best, name))
         else:
             missing.append(name)
     considered = len(have) + len(missing)
@@ -97,6 +108,7 @@ def score_overlap(user: list[str], recipe_ingredients: list[str], staples: bool 
         have=have, missing=missing,
         coverage=earned / considered if considered else 0.0,
         usage=_usage(user, have + missing, staples),
+        approx=tuple(approx),
     )
 
 
@@ -110,16 +122,30 @@ def _usage(user: list[str], considered: list[str], staples: bool) -> float:
 
 @dataclass(frozen=True)
 class Weights:
-    """Coverage alone favors tiny recipes (3 ingredients, all owned), so usage balances it."""
+    """Coverage alone favors tiny recipes (3 ingredients, all owned), so usage balances it.
+
+    `prior` smooths coverage for recipes with very few non-staple ingredients: a recipe whose only
+    listed ingredient is rice is weak evidence that you can cook it. coverage is scaled by
+    n / (n + prior), so 1 ingredient counts half, 4 count 80%, 10 count 91%. Use 0 to disable.
+    """
 
     coverage: float = 0.45
     usage: float = 0.20
     similarity: float = 0.20
     missing: float = 0.15
+    prior: float = 1.0
 
 
-def hybrid_score(coverage: float, usage: float, similarity: float | None, missing_count: int, w: Weights) -> float:
-    """Higher is better: reward coverage, pantry usage and semantic similarity; penalize missing items."""
+def hybrid_score(
+    coverage: float, usage: float, similarity: float | None, missing_count: int, w: Weights,
+    considered: int | None = None,
+) -> float:
+    """Higher is better: reward coverage, pantry usage and semantic similarity; penalize missing items.
+
+    Pass `considered` (the recipe's non-staple ingredient count) to apply the small-recipe smoothing.
+    """
     sim = min(max(similarity or 0.0, 0.0), 1.0)
     penalty = min(missing_count, MAX_MISSING) / MAX_MISSING
+    if considered is not None and w.prior > 0:
+        coverage = coverage * considered / (considered + w.prior)
     return w.coverage * coverage + w.usage * usage + w.similarity * sim - w.missing * penalty

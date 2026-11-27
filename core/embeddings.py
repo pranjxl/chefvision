@@ -74,7 +74,9 @@ class SentenceTransformerEmbedder:
             self._model = SentenceTransformer(model_name)
         except Exception as exc:  # pragma: no cover - network / cache problems
             raise EmbedderUnavailable(f"Could not load embedding model {model_name!r}: {exc}") from exc
-        self.dimensions = self._model.get_sentence_embedding_dimension()
+        # Newer sentence-transformers renamed this method; support both.
+        get_dim = getattr(self._model, "get_embedding_dimension", None) or self._model.get_sentence_embedding_dimension
+        self.dimensions = get_dim()
         if self.dimensions != DIMENSIONS:
             raise EmbedderUnavailable(
                 f"{model_name} produces {self.dimensions}-dim vectors but Recipe.embedding stores {DIMENSIONS}."

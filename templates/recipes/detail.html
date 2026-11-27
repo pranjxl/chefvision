@@ -12,6 +12,10 @@
     <span>{{ recipe.get_diet_display }}</span>
     <span>{{ recipe.get_source_display }} recipe</span>
   </div>
+  {% if recipe.source == "generated" %}
+    <p class="notice"><strong>AI-generated recipe.</strong> It was written by a language model from your ingredients and checked against them, but it has not been tested by a cook. Check allergens, and cook meat and eggs thoroughly.</p>
+  {% endif %}
+  {% if recipe.source == "generated" %}{% include "recipes/_image.html" %}{% endif %}
   {% if recipe.description %}<p class="lead" style="margin-top:.8rem">{{ recipe.description }}</p>{% endif %}
 
   <div class="detail">

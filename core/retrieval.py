@@ -23,6 +23,7 @@ class RankedRecipe:
     similarity: float
     have: list[str]
     missing: list[str]
+    approx: tuple[tuple[str, str], ...] = ()
 
     @property
     def coverage_pct(self) -> int:
@@ -87,35 +88,52 @@ def rank_recipes(
             return RankResult([], False, 0, user)
         qs = qs.filter(pk__in=RecipeIngredient.objects.filter(ingredient_id__in=ids).values("recipe_id"))
 
+    # Lean pipeline: scoring only needs ingredient names and one distance per candidate, so fetch exactly
+    # that with plain queries (no model objects, no 384-number vectors) and build full Recipe objects only
+    # for the few results we return. This is about 4x faster than loading every candidate as a model.
     semantic_used = False
+    distances: dict[int, float] = {}
     if weights.similarity > 0 or candidates == "all":
         try:
             embedder = embedder or get_embedder()
             vector = embedder.embed([query_text(user)])[0]
-            qs = qs.annotate(distance=CosineDistance("embedding", vector))
+            distances = dict(
+                qs.exclude(embedding__isnull=True).annotate(distance=CosineDistance("embedding", vector))
+                .values_list("pk", "distance")
+            )
             semantic_used = True
         except EmbedderUnavailable:
             if candidates == "all":
                 raise
             logger.warning("Embedding backend unavailable; ranking by ingredient overlap only.", exc_info=True)
 
-    qs = qs.prefetch_related(
-        Prefetch("recipe_ingredients", queryset=RecipeIngredient.objects.select_related("ingredient").order_by("position"))
+    ingredient_names: dict[int, list[str]] = {}
+    rows = (
+        RecipeIngredient.objects.filter(recipe_id__in=qs.values("pk"))
+        .order_by("recipe_id", "position").values_list("recipe_id", "ingredient__name")
     )
+    for recipe_id, name in rows:
+        ingredient_names.setdefault(recipe_id, []).append(name)
 
-    ranked: list[RankedRecipe] = []
-    for recipe in qs:
-        names = [ri.ingredient.name for ri in recipe.recipe_ingredients.all()]
+    scored = []
+    for recipe_id, names in ingredient_names.items():
         overlap = score_overlap(user, names, staples=staples)
-        distance = getattr(recipe, "distance", None)
+        distance = distances.get(recipe_id)
         similarity = 1.0 - float(distance) if distance is not None else 0.0
-        ranked.append(RankedRecipe(
-            recipe=recipe,
-            score=hybrid_score(overlap.coverage, overlap.usage, similarity, len(overlap.missing), weights),
-            coverage=overlap.coverage, usage=overlap.usage, similarity=similarity, have=overlap.have, missing=overlap.missing,
-        ))
-    ranked.sort(key=lambda r: (-r.score, r.recipe.name))
-    return RankResult(
-        items=ranked if limit is None else ranked[:limit],
-        semantic_used=semantic_used, candidates=len(ranked), ingredients=user,
-    )
+        score = hybrid_score(
+            overlap.coverage, overlap.usage, similarity, len(overlap.missing), weights, considered=overlap.considered,
+        )
+        scored.append((recipe_id, score, similarity, overlap))
+    # Tie-break on name needs only a light query; full Recipe objects are built for the winners alone.
+    names_by_id = dict(Recipe.objects.filter(pk__in=[t[0] for t in scored]).values_list("pk", "name"))
+    scored.sort(key=lambda t: (-t[1], names_by_id[t[0]]))
+    top = scored if limit is None else scored[:limit]
+    recipes = Recipe.objects.defer("embedding").in_bulk([t[0] for t in top])
+    items = [
+        RankedRecipe(
+            recipe=recipes[rid], score=score, coverage=o.coverage, usage=o.usage, similarity=sim,
+            have=o.have, missing=o.missing, approx=o.approx,
+        )
+        for rid, score, sim, o in top
+    ]
+    return RankResult(items=items, semantic_used=semantic_used, candidates=len(scored), ingredients=user)

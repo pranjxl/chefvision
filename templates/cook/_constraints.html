@@ -1,0 +1,6 @@
+{# Preference controls shared by the typed form and the review step. `f` is a CookForm. #}
+<div class="row">
+  {{ f.diet }} {{ f.max_minutes }} {{ f.staples }}
+  <label class="check" for="{{ f.high_protein.id_for_label }}">{{ f.high_protein }} {{ f.high_protein.label }}</label>
+  <label class="check" for="{{ f.snack.id_for_label }}">{{ f.snack }} {{ f.snack.label }}</label>
+</div>

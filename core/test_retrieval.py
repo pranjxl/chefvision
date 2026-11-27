@@ -76,6 +76,19 @@ class RankingTests(TestCase):
         self.assertEqual({naive[0].coverage, naive[1].coverage}, {1.0})  # soup and curry tie on coverage
         self.assertEqual(rank_recipes(pantry).items[0].recipe, self.chicken_tomato)
 
+    def test_one_ingredient_recipes_do_not_beat_recipes_that_use_the_pantry(self):
+        make_recipe(20, "Just Rice", ["rice"])
+        make_recipe(21, "Chicken Rice Onion Bowl", ["chicken breast", "rice", "onion", "garlic", "ginger", "soy sauce"], diet="nonveg")
+        call_command("embed_recipes", stdout=io.StringIO())
+        names = self.names("chicken, rice, onion")
+        self.assertLess(names.index("Chicken Rice Onion Bowl"), names.index("Just Rice"))
+
+    def test_partial_matches_are_exposed_for_the_ui(self):
+        make_recipe(22, "Basmati Pilaf", ["basmati rice", "onion", "cumin"])
+        call_command("embed_recipes", stdout=io.StringIO())
+        item = next(i for i in rank_recipes("rice, onion").items if i.recipe.name == "Basmati Pilaf")
+        self.assertEqual(item.approx, (("rice", "basmati rice"),))
+
     def test_semantic_used_and_similarity_reported(self):
         result = rank_recipes("chicken, rice")
         self.assertTrue(result.semantic_used)

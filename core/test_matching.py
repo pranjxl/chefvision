@@ -104,6 +104,32 @@ class UsageTests(SimpleTestCase):
         self.assertEqual(without.usage, 0.5)
 
 
+class ApproxTests(SimpleTestCase):
+    def test_partial_matches_are_reported_as_pairs(self):
+        r = score_overlap(["rice", "chicken breast"], ["basmati rice", "chicken breast", "onion"])
+        self.assertEqual(r.approx, (("rice", "basmati rice"),))
+        self.assertEqual(r.missing, ["onion"])
+
+    def test_exact_matches_are_not_approximate(self):
+        self.assertEqual(score_overlap(["tomato"], ["fresh tomato"]).approx, ())
+
+
+class SmoothingTests(SimpleTestCase):
+    W = Weights(coverage=1.0, usage=0.0, similarity=0.0, missing=0.0, prior=1.0)
+
+    def test_tiny_recipes_are_discounted(self):
+        one = hybrid_score(1.0, 0.0, 0.0, 0, self.W, considered=1)
+        eight = hybrid_score(1.0, 0.0, 0.0, 0, self.W, considered=8)
+        self.assertAlmostEqual(one, 0.5)
+        self.assertAlmostEqual(eight, 8 / 9)
+        self.assertGreater(eight, one)
+
+    def test_prior_zero_or_unknown_size_disables_smoothing(self):
+        off = Weights(coverage=1.0, usage=0.0, similarity=0.0, missing=0.0, prior=0.0)
+        self.assertEqual(hybrid_score(1.0, 0.0, 0.0, 0, off, considered=1), 1.0)
+        self.assertEqual(hybrid_score(1.0, 0.0, 0.0, 0, self.W), 1.0)
+
+
 class HybridScoreTests(SimpleTestCase):
     W = Weights(coverage=0.5, usage=0.2, similarity=0.2, missing=0.1)
 

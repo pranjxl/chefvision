@@ -1,4 +1,6 @@
+from django.conf import settings
 from django.db import models
+from django.utils import timezone
 from pgvector.django import HnswIndex, VectorField
 
 # Tags from the Food.com dataset that describe timing/bookkeeping rather than the dish.
@@ -60,6 +62,21 @@ class Recipe(models.Model):
     # Filled in Phase 2 (all-MiniLM-L6-v2 produces 384 dimensions).
     embedding = VectorField(dimensions=384, null=True, blank=True)
 
+    # Dish image (Phase 5): only AI-generated recipes get one, made by a local diffusion model.
+    class ImageStatus(models.TextChoices):
+        NONE = "none", "Not requested"
+        PENDING = "pending", "Generating"
+        READY = "ready", "Ready"
+        FAILED = "failed", "Failed"
+
+    image = models.ImageField(upload_to="dishes/", blank=True)
+    image_status = models.CharField(max_length=7, choices=ImageStatus.choices, default=ImageStatus.NONE)
+    image_prompt = models.TextField(blank=True)
+    image_seed = models.BigIntegerField(null=True, blank=True)
+    image_seconds = models.FloatField(null=True, blank=True)
+    image_requested_at = models.DateTimeField(null=True, blank=True)
+    image_error = models.CharField(max_length=200, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:
@@ -81,6 +98,13 @@ class Recipe(models.Model):
             t for t in self.tags
             if t not in _NOISY_TAGS and not t.endswith("-or-less") and not t[:1].isdigit()
         ][:6]
+
+    @property
+    def image_is_stale(self) -> bool:
+        """Pending for far too long: the worker is probably not running."""
+        if self.image_status != self.ImageStatus.PENDING or not self.image_requested_at:
+            return False
+        return (timezone.now() - self.image_requested_at).total_seconds() > settings.IMAGE_STALE_SECONDS
 
     @property
     def is_veg(self):

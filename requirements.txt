@@ -7,3 +7,4 @@ celery>=5.4
 redis>=5.0
 python-dotenv>=1.0
 Pillow>=10.4
+packaging>=23.0

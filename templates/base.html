@@ -1,10 +1,10 @@
-<!doctype html>
+{% load static %}<!doctype html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}ChefVision{% endblock %}</title>
-  <script src="https://unpkg.com/htmx.org@2.0.3"></script>
+  <script src="{% static 'js/htmx.min.js' %}" defer></script>
   <style>
     :root {
       --bg:#faf7f2; --surface:#ffffff; --ink:#1f1b16; --muted:#6b645b; --line:#e7e0d5;
@@ -12,6 +12,7 @@
       --radius:14px;
     }
     * { box-sizing: border-box; }
+    [hidden] { display:none !important; }  /* class rules like .btn or .camera-box must not undo the hidden attribute */
     body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); line-height:1.5; }
     a { color:inherit; }
     header, main { max-width: 1040px; margin: 0 auto; padding: 1.25rem; }
@@ -77,6 +78,17 @@
     .note.warn { color:#8a5a00; background:#fff6dd; border:1px solid #f0dca4; border-radius:10px; padding:.5rem .75rem; }
     .pantry { display:flex; gap:.35rem; flex-wrap:wrap; margin:1rem 0 .2rem; align-items:center; color:var(--muted); font-size:.9rem; }
     .chip.have { background:#e6f4ea; color:var(--veg); }
+    .chip.ai { background:#ede7fb; color:#5b3fa6; font-weight:600; }
+    .dish-image { margin:1rem 0; max-width:512px; }
+    .dish-image img { display:block; width:100%; height:auto; border-radius:var(--radius); border:1px solid var(--line); background:#f0ebe2; }
+    .dish-image .placeholder { aspect-ratio:1/1; display:flex; align-items:center; justify-content:center; text-align:center; padding:1rem; color:var(--muted); background:#f0ebe2; border:1px dashed var(--line); border-radius:var(--radius); }
+    .dish-image figcaption, .dish-image .note { font-size:.8rem; color:var(--muted); margin:.4rem 0; }
+    .dish-image form { margin:.3rem 0; }
+    .generate { margin-top:1.4rem; }
+    .generate .note { margin:.2rem 0 .8rem; }
+    #generated:not(:empty) { margin-top:1rem; }
+    .empty.error { padding:1.2rem 1rem; text-align:left; }
+    .notice { background:#fff7e0; border:1px solid #ecd9a0; color:#6b5300; border-radius:var(--radius); padding:.7rem 1rem; margin:.9rem 0 0; font-size:.9rem; }
     .chip.miss { background:#fdecea; color:var(--nonveg); }
     .bar { height:6px; border-radius:99px; background:#efe8dc; overflow:hidden; }
     .bar > span { display:block; height:100%; background:var(--veg); }
@@ -84,6 +96,42 @@
     .match-line strong { color:var(--ink); }
     .chips.wrap { margin-top:0; }
     .card .label { font-size:.75rem; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+
+    /* photo / camera / video capture */
+    .panel + .panel, .panel + section, #review > .panel, #results { margin-top:1.1rem; }
+    .step-title { display:flex; align-items:baseline; gap:.6rem; }
+    .step-title small { color:var(--muted); font-weight:400; }
+    .capture .row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; }
+    .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+    .file-btn, button.btn { font:inherit; cursor:pointer; }
+    .file-btn:focus-within { outline:2px solid var(--accent); outline-offset:2px; }
+    .capture .btn.ghost { margin-left:0; }
+    button.btn.ghost { border:1px solid var(--accent); color:var(--accent); }
+    .camera-box { margin-top:.8rem; display:grid; gap:.6rem; justify-items:start; }
+    .camera-box video { width:min(100%, 420px); border-radius:12px; background:#111; }
+    .thumbs { display:flex; gap:.5rem; flex-wrap:wrap; margin:.8rem 0 .2rem; }
+    .thumb { position:relative; width:84px; height:84px; border-radius:10px; overflow:hidden; border:1px solid var(--line); background:#eee; }
+    .thumb img { width:100%; height:100%; object-fit:cover; display:block; }
+    .thumb button { position:absolute; top:3px; right:3px; width:22px; height:22px; border:0; border-radius:50%; background:rgba(31,27,22,.75); color:#fff; cursor:pointer; line-height:1; font-size:14px; }
+    .capture .filters { border:0; padding:0; background:transparent; }
+    .filters input[type=text], .filters select, .review select { max-width:100%; min-width:0; }
+    .filters input[type=text] { width:100%; }
+    .or-rule { display:flex; align-items:center; gap:.8rem; color:var(--muted); margin:1.1rem 0 .7rem; font-size:.9rem; }
+    .or-rule::before, .or-rule::after { content:""; flex:1; border-top:1px solid var(--line); }
+    .submit, button.submit { background:var(--accent); color:#fff; border:0; border-radius:10px; padding:.6rem 1.2rem; font:inherit; font-weight:600; cursor:pointer; }
+    .submit:hover { filter:brightness(1.08); }
+    .submit[disabled] { opacity:.55; cursor:progress; }
+    .htmx-indicator { opacity:0; transition:opacity .15s; color:var(--muted); margin-left:.6rem; }
+    .htmx-request .htmx-indicator, .htmx-request.htmx-indicator { opacity:1; }
+    .review fieldset { border:0; padding:0; margin:.2rem 0 .9rem; display:flex; gap:.45rem; flex-wrap:wrap; align-items:center; }
+    .review legend { padding:0; color:var(--muted); font-size:.9rem; margin-bottom:.4rem; float:left; width:100%; }
+    .review label.field { display:block; font-weight:600; margin:.4rem 0 .3rem; }
+    .review input[type=text] { width:100%; font:inherit; padding:.55rem .7rem; border:1px solid var(--line); border-radius:10px; }
+    .review .row { display:flex; gap:.6rem; flex-wrap:wrap; align-items:center; margin:.8rem 0; }
+    .review select { font:inherit; padding:.55rem .7rem; border:1px solid var(--line); border-radius:10px; background:#fff; }
+    .review.error { border-color:#f0b4ae; background:#fff7f6; }
+    .approx { color:var(--muted); font-size:.82rem; }
+    .more { text-align:center; margin:1.2rem 0 0; }
   </style>
 </head>
 <body>
@@ -95,5 +143,13 @@
     </nav>
   </header>
   <main>{% block content %}{% endblock %}</main>
+  <script>
+    // Show server-side error panels (bad upload, detector unavailable) instead of silently dropping them.
+    document.body.addEventListener("htmx:beforeSwap", function (e) {
+      var status = e.detail.xhr.status;
+      if (status === 422 || status === 503) { e.detail.shouldSwap = true; e.detail.isError = false; }
+    });
+  </script>
+  {% block scripts %}{% endblock %}
 </body>
 </html>

@@ -1,0 +1,41 @@
+{% if error %}
+  <section class="panel review error" role="alert">
+    <h2>{{ error_title }}</h2>
+    <p>{{ error }}</p>
+    <p class="note">You can still type your ingredients above.</p>
+  </section>
+{% elif review %}
+  <section class="panel review" aria-labelledby="review-title">
+    <h2 id="review-title" class="step-title">2. Is this right? <small>from {{ review.images }} photo{{ review.images|pluralize }}</small></h2>
+    <form class="cook-form" action="{% url 'cook' %}" method="get"
+          hx-get="{% url 'cook' %}" hx-target="#results" hx-push-url="true" hx-swap="innerHTML show:#results:top">
+      {% if review.likely %}
+        <fieldset>
+          <legend>We think you have</legend>
+          {% for d in review.likely %}
+            <label class="check"><input type="checkbox" name="detected" value="{{ d.name }}" checked> {{ d.name }}{% if d.frames > 1 %} <small title="seen in {{ d.frames }} of {{ review.images }} photos">×{{ d.frames }}</small>{% endif %}</label>
+          {% endfor %}
+        </fieldset>
+      {% endif %}
+      {% if review.maybe %}
+        <fieldset>
+          <legend>Not sure. Tick the ones that are right</legend>
+          {% for d in review.maybe %}
+            <label class="check"><input type="checkbox" name="detected" value="{{ d.name }}"> {{ d.name }}</label>
+          {% endfor %}
+        </fieldset>
+      {% endif %}
+      {% if not review.items %}
+        <p>We couldn't spot any ingredients. Try a clearer, closer photo, or add them below.</p>
+      {% endif %}
+
+      <label class="field" for="rv_ingredients">Did we miss anything?</label>
+      <input type="text" id="rv_ingredients" name="ingredients" maxlength="600" autocomplete="off"
+             placeholder="Add or correct ingredients, e.g. eggs, garlic, rice">
+      <p class="note">Photos can show what is visible. They can't show quantities, freshness or what's inside jars and the fridge, so add anything missing here.</p>
+
+      {% include "cook/_constraints.html" with f=review_form %}
+      <button class="submit" type="submit">Find recipes</button>
+    </form>
+  </section>
+{% endif %}

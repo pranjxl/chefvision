@@ -1,25 +1,60 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Cook with my ingredients · ChefVision{% endblock %}
 {% block content %}
   <h1>Cook with my ingredients</h1>
-  <p class="lead">Tell us what you have. We rank recipes by how much of each one you can already make, and show exactly what is missing.</p>
+  <p class="lead">Show us what you have with a photo, your camera or a short video, or just type it. We list what we see so you can fix it before we pick recipes.</p>
 
-  <form class="filters cook-form" action="{% url 'cook' %}" method="get"
-        hx-get="{% url 'cook' %}" hx-target="#results" hx-push-url="true"
-        hx-trigger="submit, change, input changed delay:500ms from:#id_ingredients" hx-sync="this:replace">
-    <div class="row">
-      {{ form.ingredients }}
-      <button class="submit" type="submit">Find recipes</button>
-    </div>
-    <div class="row">
-      {{ form.diet }} {{ form.max_minutes }} {{ form.staples }}
-      <label class="check">{{ form.high_protein }} {{ form.high_protein.label }}</label>
-      <label class="check">{{ form.snack }} {{ form.snack.label }}</label>
-    </div>
-    <p class="note">Separate ingredients with commas. Photo, camera and video input are coming in the next phase.</p>
-  </form>
+  <section class="panel capture" aria-labelledby="capture-title">
+    <h2 id="capture-title" class="step-title">1. What do you have? <small>photo, camera or video</small></h2>
+
+    <form id="detect-form" action="{% url 'cook_detect' %}" method="post" enctype="multipart/form-data" data-max-images="{{ max_images }}"
+          hx-post="{% url 'cook_detect' %}" hx-encoding="multipart/form-data" hx-target="#review"
+          hx-swap="innerHTML show:#review:top" hx-indicator="#detect-spinner" hx-disabled-elt="#detect-btn">
+      {% csrf_token %}
+      <div class="row">
+        <label class="btn ghost file-btn">Choose photos
+          <input id="photo-input" class="sr-only" type="file" name="images" accept="image/jpeg,image/png,image/webp" multiple>
+        </label>
+        <button type="button" id="camera-btn" class="btn ghost" hidden>Use camera</button>
+        <label class="btn ghost file-btn" id="video-label" hidden>Choose a video
+          <input id="video-input" class="sr-only" type="file" accept="video/*">
+        </label>
+      </div>
+      <div id="camera-box" class="camera-box" hidden>
+        <video id="camera-video" autoplay playsinline muted></video>
+        <div class="row">
+          <button type="button" id="snap-btn" class="btn">Take photo</button>
+          <button type="button" id="camera-close" class="btn ghost">Close camera</button>
+        </div>
+      </div>
+      <div id="thumbs" class="thumbs"></div>
+      <p id="capture-status" class="note" role="status" aria-live="polite"></p>
+      <div class="row">
+        <button id="detect-btn" class="submit" type="submit">Find ingredients</button>
+        <span id="detect-spinner" class="htmx-indicator" role="status">Looking at your photos…</span>
+      </div>
+    </form>
+    <p class="note">Up to {{ max_images }} photos. {{ privacy_note }}</p>
+
+    <div class="or-rule">or type what you have</div>
+
+    <form class="filters cook-form" action="{% url 'cook' %}" method="get"
+          hx-get="{% url 'cook' %}" hx-target="#results" hx-push-url="true"
+          hx-trigger="submit, change, input changed delay:500ms from:#id_ingredients"
+          hx-swap="innerHTML show:#results:top" hx-sync="this:replace">
+      <div class="row">
+        {{ form.ingredients }}
+        <button class="submit" type="submit">Find recipes</button>
+      </div>
+      {% include "cook/_constraints.html" with f=form %}
+    </form>
+  </section>
+
+  <div id="review" aria-live="polite">{% include "cook/_review.html" %}</div>
 
   <section id="results" aria-live="polite">
     {% include "cook/_results.html" %}
   </section>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/capture.js' %}" defer></script>{% endblock %}
