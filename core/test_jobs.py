@@ -197,3 +197,14 @@ class WorkerCommandTests(TestCase):
         from django.core.management import CommandError
         with self.assertRaises(CommandError):
             call_command("run_worker", "--once", "--kinds", "detect,bogus")
+
+    def test_idle_exit_switches_the_worker_off(self):
+        out = io.StringIO()
+        call_command("run_worker", "--idle-exit", "0.005", "--poll", "0.05", "--name", "t2", stdout=out)
+        self.assertIn("switching off", out.getvalue())
+        self.assertFalse(WorkerStatus.objects.filter(name="t2").exists())
+
+    def test_max_hours_switches_the_worker_off(self):
+        out = io.StringIO()
+        call_command("run_worker", "--max-hours", "0.00001", "--poll", "0.05", "--name", "t3", stdout=out)
+        self.assertIn("switching off", out.getvalue())

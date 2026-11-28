@@ -1,3 +1,4 @@
+import io
 import shutil
 import sys
 import tempfile
@@ -228,7 +229,7 @@ class ImageViewTests(TestCase):
         self.assertContains(resp, "Try again")
 
     def test_image_command_is_registered(self):
-        out = StringIO()
+        out = io.StringIO()
         call_command("evaluate_images", "--n", "2", stdout=out, stderr=out)
         self.assertIn("Need stored recipes", out.getvalue())
 

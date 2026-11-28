@@ -260,3 +260,77 @@ select { padding-right: 32px; }
   .recipe-layout { display: block; }
   .ingredient-list label, .method li { font-size: 11pt; }
 }
+
+
+/* ---------- v2 polish: top-left shine, square recipe cards, box effects ---------- */
+/* The shine sits behind everything: a warm glow in the top-left corner plus soft rays that drift slowly. */
+body::before, body::after { content: ""; position: fixed; top: 0; left: 0; z-index: -1; pointer-events: none; }
+body::before {
+  width: 85vmax; height: 85vmax; transform: translate(-45%, -45%);
+  background: radial-gradient(closest-side, rgba(255, 255, 250, 1), rgba(255, 228, 140, .75) 34%, rgba(255, 228, 140, 0) 72%);
+  animation: shine-breathe 9s ease-in-out infinite;
+}
+body::after {
+  width: 120vmax; height: 120vmax;
+  background: conic-gradient(from 90deg at 0 0,
+    rgba(255, 255, 255, 0) 0deg, rgba(255, 255, 255, .85) 5deg, rgba(255, 255, 255, 0) 13deg,
+    rgba(255, 240, 180, .7) 21deg, rgba(255, 244, 200, 0) 30deg,
+    rgba(255, 255, 255, .65) 38deg, rgba(255, 255, 255, 0) 47deg, rgba(255, 255, 255, 0) 90deg);
+  -webkit-mask-image: radial-gradient(circle at 0 0, #000 0, rgba(0, 0, 0, .7) 30%, transparent 65%);
+  mask-image: radial-gradient(circle at 0 0, #000 0, rgba(0, 0, 0, .7) 30%, transparent 65%);
+  transform-origin: 0 0; animation: shine-sway 16s ease-in-out infinite alternate;
+}
+@keyframes shine-breathe { 0%, 100% { opacity: .75; } 50% { opacity: 1; } }
+@keyframes shine-sway { from { transform: rotate(-4deg); opacity: .7; } to { transform: rotate(5deg); opacity: 1; } }
+
+/* square recipe pictures, clean bordered cards */
+.grid-cards { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 24px; }
+.tile { aspect-ratio: 1 / 1; font-size: 4.2rem; }
+.tile-emoji { display: inline-block; transition: transform .35s cubic-bezier(.2, .8, .2, 1); }
+.recipe-card { position: relative; border-radius: 18px; background: var(--flour);
+  transition: transform .25s cubic-bezier(.2, .8, .2, 1), box-shadow .25s, border-color .25s; }
+.recipe-card .tile img { transition: transform .6s cubic-bezier(.2, .8, .2, 1); }
+.recipe-card::after { content: ""; position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+  background: linear-gradient(115deg, transparent 35%, rgba(255, 255, 255, .55) 50%, transparent 65%);
+  transform: translateX(-120%); transition: transform .8s ease; }
+.recipe-card:hover, .recipe-card:focus-visible { transform: translateY(-6px); border-color: var(--tomato-deep); box-shadow: 6px 8px 0 var(--tomato); }
+.recipe-card:hover .tile img { transform: scale(1.08); }
+.recipe-card:hover .tile-emoji { transform: scale(1.18) rotate(-6deg); }
+.recipe-card:hover::after { transform: translateX(120%); }
+.recipe-card h3 { transition: color .2s; }
+.recipe-card:hover h3 { color: var(--tomato-deep); }
+
+/* other boxes lift slightly, so the page feels responsive */
+.panel, .process li { transition: transform .22s ease, box-shadow .22s ease; }
+.panel:hover { transform: translateY(-2px); box-shadow: 4px 5px 0 var(--line); }
+.process li:hover { transform: translateY(-3px); }
+.ticket { transition: transform .25s ease, box-shadow .25s ease; }
+.ticket:hover { transform: translateY(-2px); box-shadow: 6px 7px 0 var(--ink); }
+
+.site-footer .made-by { font-size: 1.05rem; color: var(--ink); margin-bottom: 6px; }
+.site-footer .made-by strong { font-weight: 800; letter-spacing: -.01em; }
+
+@media (prefers-reduced-motion: reduce) {
+  body::before, body::after { animation: none; }
+  .recipe-card, .recipe-card::after, .recipe-card .tile img, .tile-emoji, .panel, .process li, .ticket { transition: none; }
+  .recipe-card:hover, .panel:hover, .ticket:hover, .process li:hover { transform: none; }
+}
+
+/* ---------- background art: brownish-orange veins and floating bubbles ---------- */
+.bg-art { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+.veins { position: absolute; inset: 0; width: 100%; height: 100%; opacity: .26; }
+.bubble { position: absolute; border-radius: 50%; border: 1.5px solid rgba(190, 95, 40, .28);
+  background: radial-gradient(circle at 30% 28%, rgba(255, 255, 255, .85) 0, rgba(255, 255, 255, 0) 22%),
+              radial-gradient(circle at 50% 50%, rgba(247, 190, 90, .30), rgba(217, 119, 46, .20) 70%, rgba(143, 74, 34, .14));
+  animation: bubble-float 14s ease-in-out infinite; }
+.b1 { width: 120px; height: 120px; left: 6%;  top: 62%; animation-delay: -2s; }
+.b2 { width: 54px;  height: 54px;  left: 17%; top: 78%; animation-delay: -6s; animation-duration: 11s; }
+.b3 { width: 190px; height: 190px; left: 78%; top: 12%; animation-delay: -4s; animation-duration: 18s; }
+.b4 { width: 72px;  height: 72px;  left: 90%; top: 46%; animation-delay: -9s; }
+.b5 { width: 38px;  height: 38px;  left: 70%; top: 70%; animation-delay: -1s; animation-duration: 10s; }
+.b6 { width: 150px; height: 150px; left: 44%; top: 84%; animation-delay: -7s; animation-duration: 20s; }
+.b7 { width: 28px;  height: 28px;  left: 33%; top: 8%;  animation-delay: -3s; animation-duration: 9s; }
+.b8 { width: 88px;  height: 88px;  left: 58%; top: 28%; animation-delay: -11s; animation-duration: 16s; }
+@keyframes bubble-float { 0%, 100% { transform: translate(0, 0) scale(1); } 50% { transform: translate(14px, -34px) scale(1.06); } }
+@media (max-width: 700px) { .bubble { opacity: .7; } .b3, .b6 { width: 100px; height: 100px; } }
+@media (prefers-reduced-motion: reduce) { .bubble { animation: none; } }

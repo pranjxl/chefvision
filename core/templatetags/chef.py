@@ -16,7 +16,7 @@ _EMOJI = [
     (("corn",), "🌽"), (("mushroom",), "🍄"), (("tomato", "salsa"), "🍅"), (("pepper", "chili"), "🌶️"),
     (("apple", "pear"), "🍎"), (("banana",), "🍌"), (("lemon", "lime", "orange"), "🍋"), (("berry", "strawberry", "blueberry"), "🍓"),
     (("cheese", "dip", "spread", "fondue"), "🧀"), (("broccoli", "spinach", "kale", "zucchini", "cabbage", "veggie", "vegetable"), "🥦"),
-    (("bean", "lentil", "chickpea", "hummus", "dal", "dhal"), "🫘"), (("nut", "almond", "peanut", "granola", "trail"), "🥜"),
+    (("bean", "lentil", "chickpea", "hummus", "dal", "dhal"), "🥣"), (("nut", "almond", "peanut", "granola", "trail"), "🥜"),
     (("drink", "smoothie", "juice", "shake", "punch", "tea", "coffee", "cocktail"), "🥤"),
 ]
 _TONES = ("t1", "t2", "t3", "t4", "t5", "t6")
