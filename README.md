@@ -15,6 +15,12 @@ the whole project runs on free tools, with no paid APIs.
 **Stack:** Django 5.2 · Django REST Framework · HTMX · PostgreSQL + pgvector · OWLv2 · Ollama (Qwen2.5-7B) ·
 SDXL-Turbo · CLIP · sentence-transformers / fastembed · Docker · Render + Neon · GitHub Actions
 
+### Demo (66s walkthrough)
+
+[![Watch the ChefVision demo](docs/demo-poster.jpg)](docs/demo.mp4)
+
+*Click the preview above to watch the full walkthrough (typed search, filters, AI recipe + dish picture, ingredient photo detection, and library).*
+
 
 ![ChefVision home page](docs/screenshots/home.png)
 
@@ -111,8 +117,9 @@ ollama serve                         # skip if Ollama already runs
 python manage.py run_worker
 ```
 
-Leave it running while you want the AI features on; close it to turn them off. A free Colab notebook is in
-`deploy/colab_worker.ipynb`.
+Leave it running while you want the AI features on; close it to turn them off. No GPU of your own? Run the worker on a
+free Kaggle GPU with `deploy/kaggle_worker.ipynb` (Run All = on). It switches itself off after 30 idle minutes
+(`--idle-exit 30`) so free GPU hours are not wasted. A Colab version is in `deploy/colab_worker.ipynb`.
 
 ## Results
 
@@ -270,9 +277,25 @@ core/jobs.py       Postgres job queue, rate limits, worker heartbeat
 core/management/   import_recipes, embed_recipes, run_worker, evaluate_* benchmarks
 static/            CSS design system, capture.js (camera + video), vendored htmx
 templates/         Pages and HTMX partials
-deploy/            Colab worker notebook
+deploy/            Kaggle and Colab worker notebooks
+scripts/           record_demo.py (Playwright + ffmpeg demo recorder)
 docs/              DEPLOY.md, DEMO.md, RESUME.md, benchmark reports
 ```
+
+## Demo video
+
+`scripts/record_demo.py` records a short demo with Playwright and trims it with ffmpeg: it drives the real site, shows a
+visible pointer, cuts the dead time while the AI is working, and encodes an mp4 under 10 MB (GitHub's upload limit).
+
+```powershell
+pip install -r requirements-demo.txt ; playwright install chromium
+winget install Gyan.FFmpeg                       # then open a new terminal
+python manage.py runserver                       # with ollama serve running, so the AI scenes are real
+python scripts/record_demo.py --photo path\to\fridge.jpg
+```
+
+It writes `docs/demo.mp4` and `docs/demo-poster.jpg`. Options: `--base https://...` to record the public site,
+`--no-ai` to skip the scenes that need the GPU worker, `--pace 0.5` for a faster video, `--max-mb`, `--width`.
 
 ## Testing
 
@@ -303,4 +326,4 @@ them on every push (`.github/workflows/ci.yml`).
 - Fonts: Bricolage Grotesque and Source Serif 4 (Google Fonts). Interactions: [htmx](https://htmx.org).
 - Code: MIT licence, see [LICENSE](LICENSE).
 
-Built by pranjxl.
+Built by Pranjal Singh.
