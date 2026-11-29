@@ -17,7 +17,7 @@ SDXL-Turbo · CLIP · sentence-transformers / fastembed · Docker · Render + Ne
 
 ### Demo (66s walkthrough)
 
-[![Watch the ChefVision demo](docs/demo-poster.jpg)](docs/demo.mp4)
+[![Watch the ChefVision demo](docs/demo.gif)](docs/demo.mp4)
 
 *Click the preview above to watch the full walkthrough (typed search, filters, AI recipe + dish picture, ingredient photo detection, and library).*
 
